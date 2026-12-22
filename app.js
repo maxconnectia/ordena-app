@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.4';
+  var VERSION = '0.5';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -463,7 +463,9 @@
         h('p', { class: 'mut', style: 'margin:12px 0 6px', text: '¿No se puede escanear? Escribe el código.' }),
         h('form', { class: 'fila', style: 'margin:0 0 4px', onsubmit: function (ev) { ev.preventDefault(); preparaAudio(); if (sumar(man.value, S.qty, true)) { man.value = ''; } } },
           h('div', { class: 'crece' }, man), h('button', { class: 'btn btn-s', type: 'submit', text: 'Ingresar' })),
-        h('button', { class: 'enlace', id: 'b-sincodigo', type: 'button', text: 'Este producto no tiene código', onclick: sinCodigo }),
+        h('button', { class: 'btn btn-p btn-w btn-nuevo', id: 'b-sincodigo', type: 'button', onclick: sinCodigo },
+          h('i', { class: 'ico ico-nuevo', 'aria-hidden': 'true' }),
+          h('span', { class: 'tx2' }, h('b', { text: 'Este producto no tiene código' }), h('small', { text: 'Generar uno nuevo con Ordena' }))),
         h('div', { class: 'tu', id: 'tu', style: 'margin:6px 0 10px' }),
         h('p', { class: 'mut', id: 'cat-estado', style: 'margin-bottom:10px' }),
         h('h3', { class: 'ic ic-lista', text: 'Últimas lecturas' }), h('ul', { class: 'lista', id: 'ultimos' })
@@ -649,7 +651,7 @@
     var cn = S.totConteo;
     if (!cn) { c.replaceChildren(h('div', { class: 'aviso', text: 'Todavía no hay un conteo. Inicia uno en 1 · Preparar conteo.' })); return; }
     var t = S.tot || [], u = 0, prod = 0, sinFicha = 0, lect = 0;
-    t.forEach(function (r) { u += r.cantidad; lect += r.lecturas; if (r.cantidad !== 0) prod++; if (!buscar(r.codigo)) sinFicha++; });
+    t.forEach(function (r) { u += r.cantidad; lect += r.lecturas; if (r.cantidad !== 0) prod++; var pf = buscar(r.codigo); if (!pf || !pf.nombre) sinFicha++; });
     var q = ($('tot-q') && $('tot-q').value || '').trim().toLowerCase();
     var filas = t.filter(function (r) { var p = buscar(r.codigo); return !q || r.codigo.toLowerCase().indexOf(q) >= 0 || (p && p.nombre.toLowerCase().indexOf(q) >= 0); })
       .sort(function (a, b) { return new Date(b.ultima) - new Date(a.ultima); });
@@ -659,27 +661,55 @@
       S.totError ? h('div', { class: 'aviso mal', text: S.totError }) : null,
       h('div', { class: 'card hero-t' }, h('h3', { text: cn.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades contadas' + (cn.estado === 'cerrado' ? ' · conteo cerrado' : cn.estado === 'pausado' ? ' · conteo en pausa' : '') }),
         h('div', { class: 'stats' },
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-oro', 'aria-hidden': 'true' }), h('b', { text: fmt(prod) }), h('span', { text: 'productos' })),
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-ok', 'aria-hidden': 'true' }), h('b', { text: fmt(lect) }), h('span', { text: 'lecturas' })),
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-av', 'aria-hidden': 'true' }), h('b', { text: fmt(sinFicha) }), h('span', { text: 'códigos sin ficha' })),
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-in', 'aria-hidden': 'true' }), h('b', { text: fmt(S.nCat) }), h('span', { text: 'en el catálogo' })))),
-      h('div', { class: 'fila', style: 'margin-bottom:10px' }, h('div', { class: 'crece' }, busca),
-        h('button', { class: 'btn btn-s', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s', text: 'CSV', onclick: descargarCSV })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-oro', 'aria-hidden': 'true' }), h('b', { text: fmt(prod) }), h('span', { text: prod === 1 ? 'producto contado' : 'productos contados' })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-ok', 'aria-hidden': 'true' }), h('b', { text: fmt(lect) }), h('span', { text: lect === 1 ? 'escaneo' : 'escaneos' })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-av', 'aria-hidden': 'true' }), h('b', { text: fmt(sinFicha) }), h('span', { text: 'sin nombre' })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-in', 'aria-hidden': 'true' }), h('b', { text: fmt(S.nCat) }), h('span', { text: 'en el catálogo' }))),
+        sinFicha ? h('p', { class: 'nota-t', id: 'nota-sin-nombre', text: (sinFicha === 1 ? '1 producto todavía no tiene nombre, por eso sale solo con su código.' : fmt(sinFicha) + ' productos todavía no tienen nombre, por eso salen solo con su código.') + ' Para ponerles nombre, sube un Excel con ellos en 1 · Preparar conteo.' }) : null),
+      h('div', { style: 'margin-bottom:10px' }, busca),
+      h('div', { class: 'fila', style: 'margin-bottom:12px' },
+        h('button', { class: 'btn btn-s crece', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s crece', id: 'b-excel', text: 'Descargar Excel', onclick: descargarExcel })),
       h('ul', { class: 'lista' }, filas.slice(0, 150).map(function (r) {
         var p = buscar(r.codigo);
-        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: nom(p) }), h('small', { text: r.codigo + ' · ' + r.lecturas + ' lect.' })), h('span', { class: 'q', text: fmt(r.cantidad) }));
+        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: p && p.nombre ? p.nombre : 'Producto sin nombre' }), h('small', { text: r.codigo + ' · ' + r.lecturas + (r.lecturas === 1 ? ' escaneo' : ' escaneos') })), h('span', { class: 'q', text: fmt(r.cantidad) }));
       })),
       filas.length > 150 ? h('p', { class: 'mut', text: 'Mostrando 150 de ' + fmt(filas.length) + '. Usa la búsqueda.' }) : null,
-      !t.length ? h('p', { class: 'mut', text: 'Todavía no hay lecturas.' }) : null
+      !t.length ? h('p', { class: 'mut', text: 'Todavía no se ha contado nada.' }) : null
     ].filter(Boolean));
     if (enfoque) { var b = $('tot-q'); b.focus(); try { b.setSelectionRange(b.value.length, b.value.length); } catch (e) { } }
   }
-  function comillas(s) { s = String(s == null ? '' : s); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
-  function descargarCSV() {
-    var filas = [['codigo', 'nombre', 'cantidad', 'lecturas']].concat((S.tot || []).map(function (r) { var p = buscar(r.codigo); return [r.codigo, p ? p.nombre : '', r.cantidad, r.lecturas]; }));
-    var csv = '\ufeff' + filas.map(function (f) { return f.map(comillas).join(','); }).join('\r\n');
-    var a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: 'conteo-' + (S.totConteo ? S.totConteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.csv' });
+  /* Excel de verdad (.xlsx): se arma aquí mismo, sin servidor. El código va como texto para no perder ceros. */
+  function xml(v) { return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function colLetra(n) { return String.fromCharCode(65 + n); }
+  function armarXlsx(filas, anchos) {
+    var f = window.fflate, u8 = f.strToU8;
+    var hoja = filas.map(function (fila, r) {
+      return '<row r="' + (r + 1) + '">' + fila.map(function (v, c) {
+        var ref = colLetra(c) + (r + 1), estilo = r === 0 ? ' s="1"' : '';
+        if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + estilo + '><v>' + v + '</v></c>';
+        return '<c r="' + ref + '"' + estilo + ' t="inlineStr"><is><t xml:space="preserve">' + xml(v) + '</t></is></c>';
+      }).join('') + '</row>';
+    }).join('');
+    var cols = '<cols>' + anchos.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>';
+    var X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    return f.zipSync({
+      '[Content_Types].xml': u8(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'),
+      '_rels/.rels': u8(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+      'xl/workbook.xml': u8(X + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Conteo" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+      'xl/_rels/workbook.xml.rels': u8(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'),
+      'xl/styles.xml': u8(X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'),
+      'xl/worksheets/sheet1.xml': u8(X + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + cols + '<sheetData>' + hoja + '</sheetData></worksheet>')
+    });
+  }
+  function descargarExcel() {
+    if (!window.fflate) { aviso('No se pudo preparar el Excel. Recarga la app.'); return; }
+    var datos = (S.tot || []).slice().sort(function (a, b) { return a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0; });
+    var filas = [['Código', 'Producto', 'Cantidad', 'Escaneos']].concat(datos.map(function (r) { var p = buscar(r.codigo); return [String(r.codigo), p ? (p.nombre || '') : '', Number(r.cantidad), Number(r.lecturas)]; }));
+    var bin = armarXlsx(filas, [18, 44, 12, 12]);
+    var nombre = 'conteo-' + (S.totConteo ? S.totConteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.xlsx';
+    var a = h('a', { href: URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: nombre });
     document.body.append(a); a.click(); a.remove();
+    aviso('Excel descargado. Búscalo en tus descargas.');
   }
 
   /* ---------- arranque general ---------- */
