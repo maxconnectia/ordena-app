@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.1';
+  var VERSION = '0.2';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -267,18 +267,26 @@
   }
 
   /* ---------- pantalla CONTAR ---------- */
-  function bloqueo(txt, definitivo) {
+  function bloqueo(txt, definitivo, accion) {
     var b = $('bloqueo'); if (!b) return;
     b.hidden = !txt; b.replaceChildren();
-    if (txt) { b.append(h('p', { text: txt })); if (definitivo) b.append(h('button', { class: 'btn btn-s btn-c', text: 'Salir', onclick: salirYa })); }
+    if (txt) { b.append(h('p', { text: txt })); if (definitivo) b.append(h('button', { class: 'btn btn-s btn-c', text: 'Salir', onclick: salirYa })); if (accion) b.append(accion); }
     var cuerpo = $('cuerpo-contar'); if (cuerpo) cuerpo.hidden = !!txt;
     if (txt) L.detener();
+  }
+  async function abrirConteoYa(btn) {
+    btn.disabled = true;
+    try { S.conteo = await N.abrirConteo(S.empresa.id, S.sede.id, 'Conteo ' + hoyTxt()); S.propios = {}; pintarTu(); pintarEstadoConteo(); aviso('Conteo abierto. Ya puedes contar.'); }
+    catch (e) { btn.disabled = false; aviso(msgError(e)); }
   }
   function pintarEstadoConteo(err) {
     if (!$('bloqueo')) return;
     if (err) { bloqueo('No se pudo consultar el conteo: ' + err); return; }
     if (!S.conteo) {
-      bloqueo(S.admin ? 'No hay un conteo abierto. Ábrelo en la pestaña "Equipo".' : 'Todavía no hay un conteo abierto. Espera a que el administrador lo abra.');
+      if (S.admin) {
+        var ab = h('button', { class: 'btn btn-p btn-w', type: 'button', text: 'Abrir conteo', onclick: function () { abrirConteoYa(ab); } });
+        bloqueo('Todavía no has abierto el conteo. Ábrelo para empezar a contar.', false, ab);
+      } else bloqueo('Todavía no hay un conteo abierto. Espera a que el administrador lo abra.');
       return;
     }
     if (S.ctx && S.ctx.acceso === false) return;
@@ -406,11 +414,11 @@
     preparaAudio();
     try {
       var n = await N.reservarCodigo(S.empresa.id);
-      if (Number(n) < 1000) { aviso('El administrador debe definir la numeración de etiquetas (pestaña Equipo).'); return; }
+      if (Number(n) < 1000) { aviso('El administrador debe definir la numeración de etiquetas (pestaña Preparar).'); return; }
       sumar(String(n), S.qty, false, true);
     } catch (e) {
       var m = (e && e.message) || '';
-      aviso(N.esRed(e) ? 'Necesitas señal para darle un código nuevo.' : /consecutivo/i.test(m) ? 'El administrador debe definir la numeración de etiquetas (pestaña Equipo).' : msgError(e));
+      aviso(N.esRed(e) ? 'Necesitas señal para darle un código nuevo.' : /consecutivo/i.test(m) ? 'El administrador debe definir la numeración de etiquetas (pestaña Preparar).' : msgError(e));
     }
   }
   function construirContar() {
@@ -482,7 +490,7 @@
         } }));
     }
     var nom = h('input', { type: 'text', maxlength: '80', value: 'Conteo ' + hoyTxt(), 'aria-label': 'Nombre del conteo' });
-    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo' }), h('p', { class: 'mut', text: 'No hay un conteo abierto.' }), nom,
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo' }), h('p', { class: 'mut', text: 'Todavía no has abierto el conteo. Ponle un nombre y ábrelo.' }), nom,
       h('button', { class: 'btn btn-p', text: 'Abrir conteo', onclick: async function () {
         if (!nom.value.trim()) return;
         try { S.conteo = await N.abrirConteo(S.empresa.id, S.sede.id, nom.value.trim()); S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo abierto.'); } catch (e) { aviso(msgError(e)); }
@@ -551,12 +559,14 @@
       } })));
   }
   function tarjetaEtiquetas() {
-    var n = h('input', { type: 'number', inputmode: 'numeric', min: '1', placeholder: S.siguiente ? String(S.siguiente) : 'Ej: 12350156', 'aria-label': 'Siguiente código' });
+    var def = Number(S.siguiente) >= 1000;
+    var n = h('input', { type: 'number', inputmode: 'numeric', min: '1000', placeholder: 'Ej: 12350156', 'aria-label': 'Número desde el que empiezan los códigos nuevos' });
     return h('div', { class: 'card' }, h('h3', { class: 'ic ic-etiqueta', text: 'Numeración de etiquetas' }),
-      h('p', { class: 'mut', text: S.siguiente ? 'El próximo código nuevo será ' + S.siguiente + '.' : 'Aún no está definido el próximo código.' }),
-      h('div', { class: 'fila' }, h('div', { class: 'crece' }, n), h('button', { class: 'btn btn-s', text: 'Guardar', onclick: async function () {
-        var v = Math.floor(Number(n.value)); if (!v || v < 1) { aviso('Escribe un número válido.'); return; }
-        if (S.siguiente && v < S.siguiente && !confirm('Vas a bajar el número de ' + S.siguiente + ' a ' + v + '. Puede repetir códigos que ya existen. ¿Seguir?')) return;
+      h('p', { class: 'mut', text: 'Los productos que no traen código reciben uno nuevo de Ordena. Aquí defines desde qué número empiezan esos códigos.' }),
+      def ? h('p', { class: 'mut', style: 'font-weight:700', text: 'El próximo código nuevo será el ' + S.siguiente + '.' }) : h('p', { class: 'aviso', text: 'Aún no lo has definido. Escribe el número desde el que quieres empezar.' }),
+      h('div', { class: 'fila' }, h('div', { class: 'crece' }, n), h('button', { class: 'btn btn-s', text: def ? 'Cambiar' : 'Guardar', onclick: async function () {
+        var v = Math.floor(Number(n.value)); if (!v || v < 1000) { aviso('Escribe un número de 4 cifras o más, por ejemplo 12350156.'); return; }
+        if (def && v < S.siguiente && !confirm('Vas a bajar el número de ' + S.siguiente + ' a ' + v + '. Puede repetir códigos que ya existen. ¿Seguir?')) return;
         try { await N.configurarConsecutivo(S.empresa.id, v); pintarEquipo(); aviso('Guardado.'); } catch (e) { aviso(msgError(e)); }
       } })));
   }
@@ -620,4 +630,14 @@
   window.OrdenaApp = { S: S, arrancar: arrancar };
   arrancar();
   if ('serviceWorker' in navigator && !window.__SB_MOCK__ && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(function () { });
+  /* Cuando se publica una versión nueva, la página se recarga sola en un momento tranquilo (sin cámara ni foto a medias) */
+  if ('serviceWorker' in navigator) {
+    var teniaControl = !!navigator.serviceWorker.controller, recargando = false;
+    var intentarRecarga = function () {
+      if (recargando) return;
+      if (S.foto || (L && L.activo && L.activo())) { setTimeout(intentarRecarga, 8000); return; }
+      recargando = true; location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (teniaControl) intentarRecarga(); });
+  }
 })();
