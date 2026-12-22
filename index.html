@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ordena</title>
+<meta name="theme-color" content="#FFFFFF">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icono-48.png">
+<link rel="apple-touch-icon" href="icono-96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="marca"><img class="logo" src="icono-48.png" alt=""><div><b>Ordena</b><small id="sub"></small></div></div>
+  <div class="der"><span id="sync" class="chip" data-e="ok" role="status" hidden>Todo guardado</span><button id="btn-salir" class="salir" type="button" hidden>Salir</button></div>
+</header>
+<main id="app"></main>
+<nav class="tabs" id="nav" hidden aria-label="Secciones"><div class="tabs-in" role="tablist">
+  <button class="tab" id="tab-contar" role="tab" aria-selected="true" type="button">Contar</button>
+  <button class="tab" id="tab-equipo" role="tab" aria-selected="false" type="button">Equipo</button>
+  <button class="tab" id="tab-totales" role="tab" aria-selected="false" type="button">Totales</button>
+</div></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<p class="mut" style="text-align:center;padding:0 0 90px"><span id="version"></span></p>
+<script src="config.js"></script>
+<script src="supabase.js"></script>
+<script src="nube.js"></script>
+<script src="lector.js"></script>
+<script src="fflate.js"></script>
+<script src="importar.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

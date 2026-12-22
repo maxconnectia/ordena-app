@@ -1,0 +1,213 @@
+/* Ordena · conexión con Supabase, sesión y cola de lecturas sin señal */
+(function () {
+  'use strict';
+  var CFG = window.ORDENA_CFG, sb = null;
+  var CODIGOS_MALOS = ['42501', '23503', '23514', '23502', '22P02', '22003'];
+
+  function uuid() {
+    if (self.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    var h = Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  function esRed(e) {
+    if (!e) return false;
+    if (e.code && /^(\d{5}|PGRST\d+)$/.test(e.code)) return false;
+    if (e.status && e.status >= 400) return false;
+    return /fetch|network|load failed|timeout|abort|offline|conexi/i.test((e.message || '') + ' ' + (e.name || ''));
+  }
+  function chk(r) { if (r && r.error) throw r.error; return r ? r.data : null; }
+  function init() {
+    if (sb) return sb;
+    sb = window.__SB_MOCK__ || window.supabase.createClient(CFG.url, CFG.key, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'ordena-auth' }
+    });
+    return sb;
+  }
+  function lget(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function lset(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+
+  /* ---------- sesión ---------- */
+  async function sesion() { var r = await init().auth.getSession(); return r.data && r.data.session; }
+  async function entrarAdmin(email, pass) { chk(await init().auth.signInWithPassword({ email: email, password: pass })); }
+  async function crearCuenta(email, pass) {
+    var d = chk(await init().auth.signUp({ email: email, password: pass }));
+    if (!d || !d.session) { var e = new Error('confirmar_correo'); e.confirmar = true; throw e; }
+  }
+  async function entrarCodigo(codigo, nombre) {
+    var s = await sesion();
+    if (s && !s.user.is_anonymous) { await init().auth.signOut(); s = null; }
+    if (!s) chk(await init().auth.signInAnonymously());
+    return chk(await init().rpc('canjear_codigo', { p_codigo: codigo, p_nombre: nombre || null }));
+  }
+  async function salir() {
+    try { var s = await sesion(); if (s && s.user.is_anonymous) await init().rpc('salir'); } catch (e) { }
+    await init().auth.signOut();
+  }
+
+  /* ---------- contexto: quién es y en qué empresa trabaja ---------- */
+  async function contexto() {
+    var s = await sesion(); if (!s) return null;
+    var u = s.user, c = init();
+    if (u.is_anonymous) {
+      var fila = chk(await c.from('sesiones').select('jornada_id,empresa_id,sede_id,nombre').eq('user_id', u.id).limit(1))[0];
+      if (!fila) return { rol: 'sin-sesion', user: u };
+      var e = chk(await c.from('empresas').select('id,nombre').eq('id', fila.empresa_id).limit(1))[0];
+      var sd = chk(await c.from('sedes').select('id,nombre').eq('id', fila.sede_id).limit(1))[0];
+      var ok = chk(await c.rpc('tiene_acceso', { emp: fila.empresa_id }));
+      return { rol: 'emp', user: u, nombre: fila.nombre, empresa: e || { id: fila.empresa_id, nombre: '' }, sede: sd || { id: fila.sede_id, nombre: '' }, acceso: ok === true };
+    }
+    var ms = chk(await c.from('miembros').select('empresa_id,rol').eq('user_id', u.id));
+    if (!ms.length) return { rol: 'admin', user: u, empresa: null };
+    var emp = chk(await c.from('empresas').select('id,nombre').in('id', ms.map(function (m) { return m.empresa_id; })).order('nombre'))[0];
+    var sedes = chk(await c.from('sedes').select('id,nombre').eq('empresa_id', emp.id).order('nombre'));
+    return { rol: 'admin', user: u, empresa: emp, sede: sedes[0], sedes: sedes, acceso: true };
+  }
+  async function crearEmpresa(nombre, sede) { return chk(await init().rpc('crear_empresa', { p_nombre: nombre, p_sede: sede || 'Principal' })); }
+
+  /* ---------- conteo, zonas, equipo ---------- */
+  async function conteoAbierto(sedeId) {
+    return chk(await init().from('conteos').select('id,nombre,estado,abierto').eq('sede_id', sedeId).eq('estado', 'abierto').order('abierto', { ascending: false }).limit(1))[0] || null;
+  }
+  async function abrirConteo(emp, sede, nombre) {
+    return chk(await init().from('conteos').insert({ empresa_id: emp, sede_id: sede, nombre: nombre }).select('id,nombre,estado,abierto').single());
+  }
+  async function cerrarConteo(id) { chk(await init().from('conteos').update({ estado: 'cerrado', cerrado: new Date().toISOString() }).eq('id', id)); }
+  async function zonas(sedeId) { return chk(await init().from('zonas').select('id,nombre').eq('sede_id', sedeId).order('nombre')); }
+  async function crearZona(emp, sede, nombre) { chk(await init().from('zonas').insert({ empresa_id: emp, sede_id: sede, nombre: nombre })); }
+  async function borrarZona(id) { chk(await init().from('zonas').delete().eq('id', id)); }
+  async function jornadas(empId) {
+    var l = chk(await init().from('jornadas').select('id,codigo,nombre_persona,vence,abre').eq('empresa_id', empId).eq('activa', true).order('abre', { ascending: false }));
+    var ya = Date.now();
+    return l.filter(function (j) { return new Date(j.vence).getTime() > ya; });
+  }
+  async function crearJornada(emp, sede, nombre, horas) { return chk(await init().rpc('crear_jornada', { p_empresa: emp, p_sede: sede, p_nombre: nombre, p_horas: horas })); }
+  async function cerrarJornada(id) { chk(await init().rpc('cerrar_jornada', { p_jornada: id })); }
+  async function consecutivo(emp) {
+    var f = chk(await init().from('consecutivos').select('siguiente').eq('empresa_id', emp).limit(1))[0];
+    return f ? Number(f.siguiente) : null;
+  }
+  async function configurarConsecutivo(emp, n) { chk(await init().rpc('configurar_consecutivo', { p_empresa: emp, p_siguiente: n })); }
+
+  /* ---------- lecturas de a páginas (el servidor entrega máximo 1000 por consulta) ---------- */
+  async function paginar(construir, progreso) {
+    var out = [], desde = 0, paso = 1000;
+    for (;;) {
+      var lote = chk(await construir().range(desde, desde + paso - 1));
+      out = out.concat(lote);
+      if (progreso) progreso(out.length);
+      if (lote.length < paso) break;
+      desde += paso;
+    }
+    return out;
+  }
+  function catalogo(empId, progreso) {
+    return Promise.all([
+      paginar(function () { return init().from('productos').select('id,codigo,nombre,precio,color,talla,variantes,estado').eq('empresa_id', empId).order('codigo'); }, progreso),
+      paginar(function () { return init().from('producto_codigos').select('codigo,producto_id').eq('empresa_id', empId).order('codigo'); })
+    ]).then(function (r) { return { productos: r[0], alternos: r[1] }; });
+  }
+  function misLecturas(conteoId, uid) {
+    return paginar(function () { return init().from('lecturas').select('id,codigo,cantidad').eq('conteo_id', conteoId).eq('user_id', uid).order('creado'); });
+  }
+  function totales(conteoId) {
+    return paginar(function () { return init().from('conteo_totales').select('codigo,cantidad,lecturas,personas,ultima').eq('conteo_id', conteoId).order('codigo'); });
+  }
+
+
+  /* ---------- catálogo: carga masiva desde Excel ---------- */
+  async function guardarProductos(empId, items, existentes, progreso) {
+    var grupos = {};
+    items.forEach(function (it) {
+      var k = (existentes[it.codigo] ? 'e' : 'n') + (it.referencia != null ? 'r' : '-') + (it.precio != null ? 'p' : '-');
+      (grupos[k] = grupos[k] || []).push(it);
+    });
+    var hechos = 0;
+    for (var k in grupos) {
+      var lista = grupos[k], esNuevo = k.charAt(0) === 'n';
+      for (var i = 0; i < lista.length; i += 500) {
+        var lote = lista.slice(i, i + 500).map(function (it) {
+          var o = { empresa_id: empId, codigo: it.codigo, nombre: it.nombre };
+          if (esNuevo) o.origen = 'siigo';
+          if (it.referencia != null) o.referencia = it.referencia;
+          if (it.precio != null) o.precio = it.precio;
+          return o;
+        });
+        chk(await init().from('productos').upsert(lote, { onConflict: 'empresa_id,codigo' }));
+        hechos += lote.length; if (progreso) progreso(hechos);
+      }
+    }
+    return hechos;
+  }
+  async function guardarAlternos(empId, pares) {
+    for (var i = 0; i < pares.length; i += 500) {
+      var lote = pares.slice(i, i + 500).map(function (x) { return { empresa_id: empId, codigo: x.codigo, producto_id: x.producto_id, tipo: 'fabricante' }; });
+      chk(await init().from('producto_codigos').upsert(lote, { onConflict: 'empresa_id,codigo', ignoreDuplicates: true }));
+    }
+  }
+
+  /* ---------- cola: cada lectura se guarda en el celular y se sube cuando hay señal ---------- */
+  var cola = [], malas = [], clave = null, oyentes = [], enviando = false, sinSenal = false, fallos = 0, ultimoError = '';
+  function guardarCola() { if (clave) { lset(clave + '.cola', cola); lset(clave + '.malas', malas); } }
+  function estado() { return { pendientes: cola.length, malas: malas.length, sinSenal: sinSenal, fallos: fallos, error: ultimoError }; }
+  function avisar() { var e = estado(); oyentes.forEach(function (f) { try { f(e); } catch (x) { } }); }
+  function abrirCola(uid) { clave = 'ordena.' + uid; cola = lget(clave + '.cola', []); malas = lget(clave + '.malas', []); avisar(); }
+  function encolar(fila) { cola.push(fila); guardarCola(); avisar(); programar(250); }
+  function quitarDeCola(id) {
+    for (var i = 0; i < cola.length; i++) if (cola[i].id === id) { cola.splice(i, 1); guardarCola(); avisar(); return true; }
+    return false;
+  }
+  function pendientes() { return cola.slice(); }
+  var timer = null;
+  function programar(ms) { clearTimeout(timer); timer = setTimeout(enviar, ms); }
+  async function enviar() {
+    if (enviando || !clave) return;
+    enviando = true;
+    try {
+      while (cola.length) {
+        var lote = cola.slice(0, 200);
+        var r = await init().from('lecturas').upsert(lote, { onConflict: 'id', ignoreDuplicates: true });
+        if (!r.error) { cola.splice(0, lote.length); guardarCola(); sinSenal = false; fallos = 0; ultimoError = ''; avisar(); continue; }
+        if (esRed(r.error)) { sinSenal = true; ultimoError = ''; avisar(); break; }
+        /* el servidor rechazó algo: se prueba una por una para no frenar las buenas */
+        var cortar = false;
+        for (var i = 0; i < lote.length; i++) {
+          var f = lote[i], r1 = await init().from('lecturas').upsert([f], { onConflict: 'id', ignoreDuplicates: true });
+          if (!r1.error) { quitarDeCola(f.id); }
+          else if (esRed(r1.error)) { sinSenal = true; cortar = true; break; }
+          else if (CODIGOS_MALOS.indexOf(r1.error.code) >= 0) { malas.push({ fila: f, error: r1.error.message }); quitarDeCola(f.id); }
+          else { fallos++; ultimoError = r1.error.message || 'Error'; cortar = true; break; }
+        }
+        guardarCola(); avisar();
+        if (cortar) break;
+      }
+    } catch (e) {
+      if (esRed(e)) sinSenal = true; else { fallos++; ultimoError = (e && e.message) || 'Error'; }
+      avisar();
+    } finally {
+      enviando = false;
+      if (cola.length) programar(sinSenal ? 8000 : 5000);
+    }
+  }
+  function reintentarMalas() { malas.forEach(function (m) { cola.push(m.fila); }); malas = []; guardarCola(); avisar(); programar(100); }
+  function listaMalas() { return malas.slice(); }
+  function alVolverRed() { sinSenal = false; programar(100); }
+  window.addEventListener('online', alVolverRed);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && cola.length) programar(200); });
+  setInterval(function () { if (cola.length && !enviando) programar(10); }, 15000);
+
+  window.Nube = {
+    uuid: uuid, esRed: esRed, init: init,
+    sesion: sesion, entrarAdmin: entrarAdmin, crearCuenta: crearCuenta, entrarCodigo: entrarCodigo, salir: salir,
+    contexto: contexto, crearEmpresa: crearEmpresa,
+    conteoAbierto: conteoAbierto, abrirConteo: abrirConteo, cerrarConteo: cerrarConteo,
+    zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
+    jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
+    consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo,
+    catalogo: catalogo, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
+    abrirCola: abrirCola, encolar: encolar, quitarDeCola: quitarDeCola, pendientes: pendientes, enviar: enviar,
+    estado: estado, alCambiar: function (f) { oyentes.push(f); }, reintentarMalas: reintentarMalas, listaMalas: listaMalas,
+    lget: lget, lset: lset
+  };
+})();

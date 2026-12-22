@@ -1,0 +1,536 @@
+/* Ordena · pantallas: entrada, administrador y conteo */
+(function () {
+  'use strict';
+  var N = window.Nube, L = window.Lector;
+  var VERSION = '0.1';
+  var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
+    propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false };
+  var raiz = document.getElementById('app');
+
+  /* ---------- utilidades ---------- */
+  function h(tag, props) {
+    var el = document.createElement(tag); props = props || {};
+    Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v === false || v == null) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c == null || c === false) continue;
+      if (Array.isArray(c)) c.forEach(function (x) { if (x) el.append(x.nodeType ? x : document.createTextNode(x)); });
+      else el.append(c.nodeType ? c : document.createTextNode(c));
+    }
+    return el;
+  }
+  function $(id) { return document.getElementById(id); }
+  function fmt(n) { return Number(n || 0).toLocaleString('es-CO'); }
+  function plata(n) { return n == null ? '' : '$' + Number(n).toLocaleString('es-CO'); }
+  function hora(iso) { try { return new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+  function norm(c) { c = String(c || '').replace(/\s+/g, ''); if (/^0\d{12}$/.test(c)) c = c.slice(1); return c; }
+  var tt = null;
+  function aviso(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('on'); }, 2600); }
+  function msgError(e) {
+    var m = (e && e.message) || String(e || '');
+    if (N.esRed(e)) return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.';
+    if (/codigo_invalido/.test(m)) return 'Ese código no existe o ya venció. Pídele uno nuevo al administrador.';
+    if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos.';
+    if (/anonymous/i.test(m) && /disabled|not allowed/i.test(m)) return 'El administrador debe activar "Allow anonymous sign-ins" en Supabase.';
+    if (/already registered|already exists/i.test(m)) return 'Ese correo ya tiene cuenta. Usa "Entrar".';
+    if (/Password should be|at least 6/i.test(m)) return 'La contraseña debe tener mínimo 6 caracteres.';
+    if (/rate limit|too many/i.test(m)) return 'Demasiados intentos. Espera un momento.';
+    if (/row-level security|42501|permission/i.test(m)) return 'No tienes permiso para eso.';
+    return m || 'Algo salió mal.';
+  }
+  var audio = null;
+  function preparaAudio() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) { } }
+  function pitar(ok) {
+    try {
+      if (audio) { var o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = ok ? 1000 : 300; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + (ok ? 0.08 : 0.25)); }
+    } catch (e) { }
+    try { if (navigator.vibrate) navigator.vibrate(ok ? 40 : [80, 60, 80]); } catch (e) { }
+  }
+  function dispositivo() {
+    var d = N.lget('ordena.disp', null);
+    if (!d) { d = (/iPhone|iPad/.test(navigator.userAgent) ? 'iphone-' : /Android/.test(navigator.userAgent) ? 'android-' : 'web-') + Math.random().toString(36).slice(2, 6); N.lset('ordena.disp', d); }
+    return d;
+  }
+
+  /* ---------- pantallas de entrada ---------- */
+  function pintar(...nodos) { stopTimers(); L.detener(); raiz.replaceChildren(...nodos.filter(Boolean)); $('nav').hidden = true; $('sync').hidden = true; $('btn-salir').hidden = true; $('sub').textContent = ''; }
+  function cargando(txt) { pintar(h('div', { class: 'centro' }, h('img', { class: 'logo-g', src: 'icono-96.png', alt: '' }), h('p', { class: 'mut', text: txt || 'Cargando…' }))); }
+  function stopTimers() { clearInterval(S.timerTot); clearInterval(S.timerConteo); S.timerTot = S.timerConteo = null; }
+
+  function pantallaInicio(mensaje) {
+    var cod = h('input', { type: 'text', class: 'cod', maxlength: '8', autocomplete: 'off', autocapitalize: 'characters', inputmode: 'text', placeholder: 'ABC123', 'aria-label': 'Código de tu jornada' });
+    var nom = h('input', { type: 'text', maxlength: '60', autocomplete: 'name', placeholder: 'Tu nombre (opcional)', 'aria-label': 'Tu nombre' });
+    var err = h('div', { class: 'aviso mal', hidden: true });
+    var go = h('button', { class: 'btn btn-p btn-w', type: 'submit', text: 'Entrar' });
+    var form = h('form', { class: 'card', onsubmit: async function (ev) {
+      ev.preventDefault(); err.hidden = true;
+      var c = cod.value.trim().toUpperCase(); if (c.length < 4) { err.textContent = 'Escribe el código que te dio el administrador.'; err.hidden = false; return; }
+      go.disabled = true; go.textContent = 'Entrando…';
+      try { await N.entrarCodigo(c, nom.value.trim()); await arrancar(); }
+      catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar'; }
+    } }, h('label', { class: 'l' }, 'Código de tu jornada', cod), h('label', { class: 'l' }, 'Tu nombre', nom), err, go);
+    pintar(
+      h('div', { class: 'centro', style: 'min-height:auto;padding:12px 0' }, h('img', { class: 'logo-g', src: 'icono-96.png', alt: '' }), h('h2', { text: 'Ordena' }),
+        h('p', { class: 'mut', text: 'Entra con el código que te dio tu administrador.' })),
+      mensaje ? h('div', { class: 'aviso', text: mensaje }) : null,
+      form,
+      h('div', { class: 'sep', text: 'o' }),
+      h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Soy administrador', onclick: pantallaAdmin })
+    );
+    setTimeout(function () { cod.focus(); }, 50);
+  }
+
+  function pantallaAdmin(nueva) {
+    var crear = nueva === true;
+    var mail = h('input', { type: 'email', autocomplete: 'email', placeholder: 'correo@ejemplo.com', required: true, 'aria-label': 'Correo' });
+    var pass = h('input', { type: 'password', autocomplete: crear ? 'new-password' : 'current-password', placeholder: 'Contraseña', required: true, minlength: '6', 'aria-label': 'Contraseña' });
+    var err = h('div', { class: 'aviso mal', hidden: true });
+    var go = h('button', { class: 'btn btn-p btn-w', type: 'submit', text: crear ? 'Crear cuenta' : 'Entrar' });
+    var form = h('form', { class: 'card', onsubmit: async function (ev) {
+      ev.preventDefault(); err.hidden = true; go.disabled = true; go.textContent = 'Un momento…';
+      try {
+        if (crear) await N.crearCuenta(mail.value.trim(), pass.value); else await N.entrarAdmin(mail.value.trim(), pass.value);
+        await arrancar();
+      } catch (e) {
+        if (e && e.confirmar) { err.className = 'aviso ok'; err.textContent = 'Te enviamos un correo. Confirma tu cuenta con el enlace y luego entra aquí.'; }
+        else { err.className = 'aviso mal'; err.textContent = msgError(e); }
+        err.hidden = false; go.disabled = false; go.textContent = crear ? 'Crear cuenta' : 'Entrar';
+      }
+    } }, h('label', { class: 'l' }, 'Correo', mail), h('label', { class: 'l' }, 'Contraseña', pass), err, go);
+    pintar(
+      h('h2', { text: crear ? 'Crear cuenta de administrador' : 'Administrador' }),
+      form,
+      h('button', { class: 'btn btn-s btn-w', type: 'button', text: crear ? 'Ya tengo cuenta' : 'Crear cuenta nueva', onclick: function () { pantallaAdmin(!crear); } }),
+      h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Volver', onclick: function () { pantallaInicio(); } })
+    );
+  }
+
+  function pantallaCrearEmpresa() {
+    var nom = h('input', { type: 'text', maxlength: '80', placeholder: 'Ej: Variedades COCO', required: true, 'aria-label': 'Nombre del negocio' });
+    var sede = h('input', { type: 'text', maxlength: '80', value: 'Principal', required: true, 'aria-label': 'Nombre de la tienda o sede' });
+    var err = h('div', { class: 'aviso mal', hidden: true });
+    var go = h('button', { class: 'btn btn-p btn-w', type: 'submit', text: 'Crear mi negocio' });
+    pintar(h('h2', { text: 'Tu negocio' }), h('p', { class: 'mut', text: 'Solo se hace una vez.' }),
+      h('form', { class: 'card', onsubmit: async function (ev) {
+        ev.preventDefault(); err.hidden = true; go.disabled = true;
+        try { await N.crearEmpresa(nom.value.trim(), sede.value.trim()); await arrancar(); }
+        catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; }
+      } }, h('label', { class: 'l' }, 'Nombre del negocio', nom), h('label', { class: 'l' }, 'Nombre de la tienda o sede', sede), err, go),
+      h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Salir', onclick: salirYa }));
+  }
+  function pantallaError(txt) {
+    pintar(h('div', { class: 'centro' }, h('p', { class: 'aviso mal', text: txt }), h('button', { class: 'btn btn-p', text: 'Reintentar', onclick: arrancar }),
+      h('button', { class: 'btn btn-s', text: 'Salir', onclick: salirYa })));
+  }
+  async function salirYa() { await N.salir(); S.ctx = null; pantallaInicio(); }
+  async function pedirSalir() {
+    var e = N.estado(), extra = (e.pendientes || e.malas) ? '\n\nOJO: tienes ' + (e.pendientes + e.malas) + ' lecturas sin enviar. Si sales ahora se pierden.' : '';
+    if (confirm('¿Salir de Ordena?' + extra)) salirYa();
+  }
+
+  /* ---------- arranque ---------- */
+  async function arrancar() {
+    cargando('Entrando…');
+    var ctx = null;
+    try { ctx = await N.contexto(); }
+    catch (e) {
+      var guardado = N.lget('ordena.ctx', null);
+      if (N.esRed(e) && guardado && guardado.user) { ctx = guardado; ctx.sinRed = true; }
+      else if (N.esRed(e)) { pantallaError(msgError(e)); return; }
+      else { pantallaError(msgError(e)); return; }
+    }
+    if (!ctx) { pantallaInicio(); return; }
+    if (ctx.rol === 'sin-sesion') { await N.salir(); pantallaInicio('Tu entrada ya no es válida. Escribe un código nuevo.'); return; }
+    if (ctx.rol === 'admin' && !ctx.empresa) { pantallaCrearEmpresa(); return; }
+    if (!ctx.sinRed) N.lset('ordena.ctx', { rol: ctx.rol, user: { id: ctx.user.id, is_anonymous: ctx.user.is_anonymous }, nombre: ctx.nombre, empresa: ctx.empresa, sede: ctx.sede, sedes: ctx.sedes, acceso: ctx.acceso });
+    montar(ctx);
+  }
+
+  function montar(ctx) {
+    S.ctx = ctx; S.empresa = ctx.empresa; S.sede = ctx.sede; S.admin = ctx.rol === 'admin';
+    S.propios = {}; S.ultimos = []; S.conteo = null; S.zonas = []; S.tab = 'contar';
+    S.zonaId = N.lget('ordena.zona.' + ctx.user.id, null);
+    N.abrirCola(ctx.user.id);
+    $('sub').textContent = (S.empresa.nombre || '') + (S.sede && S.sede.nombre ? ' · ' + S.sede.nombre : '');
+    $('sync').hidden = false; $('btn-salir').hidden = false; $('nav').hidden = !S.admin;
+    raiz.replaceChildren(construirContar(), h('section', { id: 'p-equipo', hidden: true }), h('section', { id: 'p-totales', hidden: true }));
+    marcarTab(); pintarResultado(null); pintarQty(); pintarTu(); pintarUltimos(); pintarCat();
+    pintarSync(N.estado());
+    if (!ctx.acceso) { bloqueo('Tu jornada terminó. Pídele al administrador un código nuevo.', true); return; }
+    cargarConteo(true);
+    cargarCatalogo();
+    clearInterval(S.timerConteo); S.timerConteo = setInterval(function () { if (S.tab === 'contar' && !document.hidden) cargarConteo(false); }, 20000);
+  }
+
+  /* ---------- sincronización ---------- */
+  function pintarSync(e) {
+    var c = $('sync'); if (!c) return;
+    var txt, est;
+    if (e.malas) { est = 'mal'; txt = e.malas + ' sin guardar'; }
+    else if (e.pendientes && e.sinSenal) { est = 'red'; txt = 'Sin señal · ' + e.pendientes + ' por enviar'; }
+    else if (e.pendientes) { est = 'pend'; txt = e.pendientes + ' por enviar'; }
+    else { est = 'ok'; txt = 'Todo guardado'; }
+    c.dataset.e = est; c.textContent = txt;
+    var b = $('banda');
+    if (b) {
+      if (e.malas) { b.hidden = false; b.className = 'aviso mal'; b.replaceChildren(h('b', { text: e.malas + (e.malas === 1 ? ' lectura no se pudo guardar. ' : ' lecturas no se pudieron guardar. ') }), 'Puede ser de un conteo ya cerrado o de una jornada vencida. ', h('button', { class: 'btn btn-s btn-c', text: 'Reintentar', onclick: function () { N.reintentarMalas(); } })); }
+      else if (e.fallos >= 3 && e.pendientes) { b.hidden = false; b.className = 'aviso'; b.textContent = 'No se pueden enviar ' + e.pendientes + ' lecturas por ahora (' + (e.error || 'error') + '). No cierres la app; se reintenta sola.'; }
+      else b.hidden = true;
+    }
+  }
+  N.alCambiar(pintarSync);
+
+  /* ---------- conteo, zonas, catálogo ---------- */
+  async function cargarConteo(primera) {
+    try {
+      var c = await N.conteoAbierto(S.sede.id), z = await N.zonas(S.sede.id);
+      var cambio = (c && c.id) !== (S.conteo && S.conteo.id);
+      S.conteo = c; S.zonas = z;
+      N.lset('ordena.conteo.' + S.ctx.user.id, { conteo: c, zonas: z });
+      if (S.zonaId && !z.some(function (x) { return x.id === S.zonaId; })) S.zonaId = null;
+      if (cambio || primera) { await cargarPropios(); }
+      pintarZonas(); pintarEstadoConteo();
+    } catch (e) {
+      if (primera) {
+        var g = N.lget('ordena.conteo.' + S.ctx.user.id, null);
+        if (g) { S.conteo = g.conteo; S.zonas = g.zonas || []; await cargarPropios(true); pintarZonas(); pintarEstadoConteo(); }
+        else pintarEstadoConteo(msgError(e));
+      }
+    }
+  }
+  async function cargarPropios(sinRed) {
+    S.propios = {};
+    if (!S.conteo) { pintarTu(); return; }
+    if (!sinRed) {
+      try { (await N.misLecturas(S.conteo.id, S.ctx.user.id)).forEach(function (r) { S.propios[r.codigo] = (S.propios[r.codigo] || 0) + r.cantidad; }); } catch (e) { }
+    }
+    N.pendientes().forEach(function (f) { if (f.conteo_id === S.conteo.id) S.propios[f.codigo] = (S.propios[f.codigo] || 0) + f.cantidad; });
+    pintarTu();
+  }
+  async function cargarCatalogo() {
+    if (S.cargandoCat) return;
+    S.cargandoCat = true;
+    var clave = 'ordena.cat.' + S.empresa.id;
+    var g = N.lget(clave, null);
+    if (g) indexar(g);
+    pintarCat();
+    try {
+      var d = await N.catalogo(S.empresa.id, function (n) { S.nCat = n; pintarCat('Cargando catálogo… ' + fmt(n)); });
+      indexar(d); N.lset(clave, d);
+    } catch (e) { }
+    S.cargandoCat = false; pintarCat();
+    if (S.tab === 'totales') pintarListaTot();
+  }
+  function indexar(d) {
+    S.cat = {}; S.catId = {}; S.alts = {};
+    d.productos.forEach(function (p) { S.cat[p.codigo] = p; S.catId[p.id] = p; });
+    d.alternos.forEach(function (a) { S.alts[a.codigo] = a.producto_id; });
+    S.nCat = d.productos.length;
+  }
+  function buscar(raw) {
+    var c = norm(raw), p = S.cat[c] || S.cat[raw];
+    if (p) return p;
+    var id = S.alts[c] || S.alts[raw];
+    return id ? (S.catId[id] || null) : null;
+  }
+
+  /* ---------- pantalla CONTAR ---------- */
+  function bloqueo(txt, definitivo) {
+    var b = $('bloqueo'); if (!b) return;
+    b.hidden = !txt; b.replaceChildren();
+    if (txt) { b.append(h('p', { text: txt })); if (definitivo) b.append(h('button', { class: 'btn btn-s btn-c', text: 'Salir', onclick: salirYa })); }
+    var cuerpo = $('cuerpo-contar'); if (cuerpo) cuerpo.hidden = !!txt;
+    if (txt) L.detener();
+  }
+  function pintarEstadoConteo(err) {
+    if (!$('bloqueo')) return;
+    if (err) { bloqueo('No se pudo consultar el conteo: ' + err); return; }
+    if (!S.conteo) {
+      bloqueo(S.admin ? 'No hay un conteo abierto. Ábrelo en la pestaña "Equipo".' : 'Todavía no hay un conteo abierto. Espera a que el administrador lo abra.');
+      return;
+    }
+    if (S.ctx && S.ctx.acceso === false) return;
+    bloqueo(null);
+    $('conteo-nombre').textContent = S.conteo.nombre;
+  }
+  function pintarZonas() {
+    var s = $('zona'); if (!s) return;
+    s.replaceChildren(h('option', { value: '', text: 'Sin zona' }));
+    S.zonas.forEach(function (z) { s.append(h('option', { value: z.id, text: z.nombre })); });
+    s.value = S.zonaId || '';
+    $('fila-zona').hidden = !S.zonas.length;
+  }
+  function pintarCat(txt) {
+    var e = $('cat-estado'); if (!e) return;
+    e.textContent = txt || (S.nCat ? 'Catálogo: ' + fmt(S.nCat) + ' productos' : 'Sin catálogo cargado: los códigos se guardan igual.');
+  }
+  function pintarTu() {
+    var e = $('tu'); if (!e) return;
+    var u = 0, p = 0; Object.keys(S.propios).forEach(function (k) { if (S.propios[k]) { u += S.propios[k]; p++; } });
+    e.replaceChildren(h('span', { text: 'Contado por ti' }), h('span', { text: fmt(u) + ' unidades · ' + fmt(p) + ' productos' }));
+  }
+  function pintarQty() { $('qty').textContent = S.qty; }
+  function pintarResultado(item) {
+    var r = $('res'); if (!r) return;
+    if (!item) { r.replaceChildren(h('p', { class: 'mut', text: 'Apunta la cámara al código de la etiqueta.' })); return; }
+    r.replaceChildren(
+      h('div', { class: 't' }, h('span', { class: 'n', text: item.nombre || 'Sin ficha' }), h('span', { class: 'q', text: (item.cant > 0 ? '+' : '') + item.cant })),
+      h('div', { class: 't' }, h('span', { class: 'c', text: item.codigo }), item.nombre ? h('span', { class: 'mut', text: plata(item.precio) }) : h('span', { class: 'tag', text: 'No está en el catálogo' })),
+      h('div', { class: 'mut', text: 'Tú llevas ' + fmt(S.propios[item.codigo] || 0) + ' de este producto' })
+    );
+  }
+  function pintarUltimos() {
+    var u = $('ultimos'); if (!u) return;
+    u.replaceChildren.apply(u, S.ultimos.slice(0, 12).map(function (it) {
+      return h('li', { class: it.anulado ? 'anulado' : '' },
+        h('div', { class: 'tx' }, h('b', { text: it.nombre || 'Sin ficha' }), h('small', { text: it.codigo + ' · ' + hora(it.t) })),
+        h('span', { class: 'q', text: (it.cant > 0 ? '+' : '') + it.cant }),
+        it.anulado ? null : h('button', { class: 'x', 'aria-label': 'Deshacer', text: '✕', onclick: function () { deshacer(it); } }));
+    }));
+  }
+  function sumar(raw, cant, manual) {
+    if (!S.conteo) { aviso('No hay un conteo abierto.'); return false; }
+    var cod = norm(raw); if (!cod) return false;
+    var p = buscar(raw);
+    var fila = { id: N.uuid(), empresa_id: S.empresa.id, conteo_id: S.conteo.id, zona_id: S.zonaId || null, producto_id: p ? p.id : null,
+      codigo: p ? p.codigo : cod, leido: (manual ? 'manual:' : '') + String(raw).slice(0, 110), cantidad: cant, dispositivo: dispositivo(), creado: new Date().toISOString() };
+    N.encolar(fila);
+    S.propios[fila.codigo] = (S.propios[fila.codigo] || 0) + cant;
+    var item = { id: fila.id, codigo: fila.codigo, nombre: p ? p.nombre : null, precio: p ? p.precio : null, cant: cant, t: fila.creado, anulado: false, fila: fila };
+    S.ultimos.unshift(item); if (S.ultimos.length > 60) S.ultimos.pop();
+    pintarResultado(item); pintarUltimos(); pintarTu();
+    var f = $('flash'); if (f) { f.className = 'flash on' + (p ? '' : ' mal'); setTimeout(function () { f.className = 'flash'; }, 120); }
+    pitar(!!p);
+    if (S.qty !== 1) { S.qty = 1; pintarQty(); }
+    return true;
+  }
+  function deshacer(it) {
+    if (it.anulado) return;
+    it.anulado = true;
+    if (!N.quitarDeCola(it.id)) {
+      /* ya estaba en el servidor: se registra una lectura contraria */
+      N.encolar({ id: N.uuid(), empresa_id: it.fila.empresa_id, conteo_id: it.fila.conteo_id, zona_id: it.fila.zona_id, producto_id: it.fila.producto_id,
+        codigo: it.fila.codigo, leido: 'deshacer', cantidad: -it.cant, dispositivo: it.fila.dispositivo, creado: new Date().toISOString() });
+    }
+    S.propios[it.codigo] = (S.propios[it.codigo] || 0) - it.cant;
+    pintarUltimos(); pintarTu(); aviso('Deshecho: ' + (it.nombre || it.codigo));
+  }
+  async function activarCamara() {
+    preparaAudio();
+    var b = $('b-cam'); b.disabled = true; b.textContent = 'Abriendo cámara…';
+    try {
+      await L.iniciar($('video'), function (txt) { sumar(txt, S.qty, false); });
+      S.camaraQuerida = true; b.hidden = true; $('b-luz').hidden = !L.puedeLinterna();
+    } catch (e) {
+      b.disabled = false; b.textContent = 'Activar cámara';
+      aviso(e && e.message === 'permiso' ? 'Permite el uso de la cámara en tu navegador.' : 'No se pudo abrir la cámara. Puedes escribir el código.');
+    }
+  }
+  function construirContar() {
+    var qty = h('b', { id: 'qty', text: '1' });
+    var man = h('input', { type: 'text', id: 'man', autocomplete: 'off', placeholder: 'Escribir un código a mano', 'aria-label': 'Código a mano' });
+    return h('section', { id: 'p-contar' },
+      h('div', { id: 'banda', class: 'aviso', hidden: true }),
+      h('div', { id: 'bloqueo', class: 'card', hidden: true }),
+      h('div', { id: 'cuerpo-contar' },
+        h('div', { class: 'fila', style: 'margin-bottom:10px' }, h('span', { class: 'chip', id: 'conteo-nombre', style: 'flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis', text: '' }),
+          h('div', { class: 'crece', id: 'fila-zona', hidden: true }, h('select', { id: 'zona', 'aria-label': 'Zona', onchange: function (e) { S.zonaId = e.target.value || null; N.lset('ordena.zona.' + S.ctx.user.id, S.zonaId); } }))),
+        h('div', { class: 'camara' }, h('video', { id: 'video', playsinline: true, muted: true }), h('div', { class: 'mira' }), h('div', { class: 'flash', id: 'flash' }),
+          h('button', { class: 'btn btn-p', id: 'b-cam', type: 'button', text: 'Activar cámara', onclick: activarCamara }),
+          h('button', { class: 'btn btn-s luz', id: 'b-luz', type: 'button', hidden: true, text: 'Linterna', onclick: async function () { S.luz = !S.luz; var ok = await L.linterna(S.luz); if (!ok) { S.luz = false; aviso('Este celular no permite la linterna.'); } } })),
+        h('div', { class: 'cant', style: 'margin:10px 0' }, h('span', { style: 'font-weight:700', text: 'Cantidad por lectura' }),
+          h('div', { class: 'step' }, h('button', { type: 'button', 'aria-label': 'Menos', text: '−', onclick: function () { S.qty = Math.max(1, S.qty - 1); pintarQty(); } }), qty,
+            h('button', { type: 'button', 'aria-label': 'Más', text: '+', onclick: function () { S.qty = Math.min(999, S.qty + 1); pintarQty(); } }))),
+        h('div', { class: 'res', id: 'res' }),
+        h('form', { class: 'fila', style: 'margin:10px 0', onsubmit: function (ev) { ev.preventDefault(); preparaAudio(); if (sumar(man.value, S.qty, true)) { man.value = ''; } } },
+          h('div', { class: 'crece' }, man), h('button', { class: 'btn btn-s', type: 'submit', text: 'Sumar' })),
+        h('div', { class: 'tu', id: 'tu', style: 'margin:6px 0 10px' }),
+        h('p', { class: 'mut', id: 'cat-estado', style: 'margin-bottom:10px' }),
+        h('h3', { text: 'Últimas lecturas' }), h('ul', { class: 'lista', id: 'ultimos' })
+      )
+    );
+  }
+
+  /* ---------- pestañas del administrador ---------- */
+  function marcarTab() {
+    ['contar', 'equipo', 'totales'].forEach(function (t) {
+      var p = $('p-' + t); if (p) p.hidden = S.tab !== t;
+      var b = $('tab-' + t); if (b) b.setAttribute('aria-selected', S.tab === t ? 'true' : 'false');
+    });
+  }
+  function irTab(t) {
+    if (!S.ctx || !S.admin) return;
+    S.tab = t; marcarTab(); clearInterval(S.timerTot); S.timerTot = null;
+    if (t !== 'contar') L.detener();
+    if (t === 'contar') { if (S.camaraQuerida && !L.activo()) activarCamara(); cargarConteo(false); }
+    if (t === 'equipo') pintarEquipo();
+    if (t === 'totales') { cargarCatalogo(); pintarTotales(); S.timerTot = setInterval(function () { if (!document.hidden) cargarTotales(); }, 15000); }
+  }
+
+  /* ---------- EQUIPO: conteo, códigos de jornada, zonas, etiquetas ---------- */
+  async function pintarEquipo() {
+    var p = $('p-equipo'); if (!p) return;
+    if (!p.firstChild) p.replaceChildren(h('p', { class: 'mut', text: 'Cargando…' }));
+    try {
+      var r = await Promise.all([N.conteoAbierto(S.sede.id), N.zonas(S.sede.id), N.jornadas(S.empresa.id), N.consecutivo(S.empresa.id)]);
+      S.conteo = r[0]; S.zonas = r[1]; S.jornadas = r[2]; S.siguiente = r[3];
+    } catch (e) { p.replaceChildren(h('div', { class: 'aviso mal', text: msgError(e) }), h('button', { class: 'btn btn-s', text: 'Reintentar', onclick: pintarEquipo })); return; }
+    p.replaceChildren(tarjetaConteo(), tarjetaCatalogo(), tarjetaJornadas(), tarjetaZonas(), tarjetaEtiquetas());
+  }
+  function hoyTxt() { return new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }); }
+  function tarjetaConteo() {
+    if (S.conteo) {
+      return h('div', { class: 'card' }, h('h3', { text: 'Conteo abierto' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
+        h('p', { class: 'mut', text: 'Desde ' + new Date(S.conteo.abierto).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) }),
+        h('button', { class: 'btn btn-d', text: 'Cerrar conteo', onclick: async function () {
+          if (!confirm('¿Cerrar el conteo "' + S.conteo.nombre + '"?\n\nDespués de cerrarlo nadie podrá sumar más lecturas.')) return;
+          try { await N.cerrarConteo(S.conteo.id); S.conteo = null; S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo cerrado.'); } catch (e) { aviso(msgError(e)); }
+        } }));
+    }
+    var nom = h('input', { type: 'text', maxlength: '80', value: 'Conteo ' + hoyTxt(), 'aria-label': 'Nombre del conteo' });
+    return h('div', { class: 'card' }, h('h3', { text: 'Conteo' }), h('p', { class: 'mut', text: 'No hay un conteo abierto.' }), nom,
+      h('button', { class: 'btn btn-p', text: 'Abrir conteo', onclick: async function () {
+        if (!nom.value.trim()) return;
+        try { S.conteo = await N.abrirConteo(S.empresa.id, S.sede.id, nom.value.trim()); S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo abierto.'); } catch (e) { aviso(msgError(e)); }
+      } }));
+  }
+
+  function tarjetaCatalogo() {
+    var arch = h('input', { type: 'file', id: 'f-cat', accept: '.xlsx,.csv,.txt', hidden: true, onchange: elegirArchivoCat });
+    return h('div', { class: 'card', id: 'card-cat' }, h('h3', { text: 'Catálogo de productos' }),
+      h('p', { class: 'mut', text: S.nCat ? fmt(S.nCat) + ' productos cargados.' : 'Aún no hay productos cargados.' }),
+      h('p', { class: 'mut', text: 'Sube el Excel de Siigo (con código y nombre). Los que ya existen se actualizan y no se borra nada.' }),
+      h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s', type: 'button', text: 'Elegir Excel o CSV', onclick: function () { arch.click(); } }));
+  }
+  async function elegirArchivoCat(ev) {
+    var f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    var prev = $('prev-cat'); prev.replaceChildren(h('p', { class: 'mut', text: 'Leyendo ' + f.name + '…' }));
+    try {
+      var a = window.Importar.analizar(await window.Importar.leerArchivo(f));
+      if (!a.ok) { prev.replaceChildren(h('div', { class: 'aviso mal', text: 'No encontré las columnas "Código" y "Nombre". Columnas que vi: ' + (a.cabecera.join(' · ') || 'ninguna') + '.' })); return; }
+      if (!a.items.length) { prev.replaceChildren(h('div', { class: 'aviso mal', text: 'El archivo no tiene productos con código y nombre.' })); return; }
+      var nuevos = a.items.filter(function (it) { return !S.cat[it.codigo]; }).length, ya = a.items.length - nuevos;
+      var muestra = a.items.slice(0, 3).map(function (it) { return h('li', {}, h('div', { class: 'tx' }, h('b', { text: it.nombre }), h('small', { text: it.codigo + (it.precio ? ' · ' + plata(it.precio) : '') }))); });
+      var info = h('p', { class: 'mut', id: 'prog-cat', text: fmt(a.items.length) + ' productos: ' + fmt(nuevos) + ' nuevos y ' + fmt(ya) + ' que ya existen.' + (a.repetidas ? ' (' + fmt(a.repetidas) + ' repetidos en el archivo)' : '') + (a.descartadas ? ' (' + fmt(a.descartadas) + ' filas sin código o sin nombre, ignoradas)' : '') });
+      var go = h('button', { class: 'btn btn-p', type: 'button', text: 'Cargar ' + fmt(a.items.length) + ' productos', onclick: async function () {
+        go.disabled = true; cancelar.disabled = true;
+        try {
+          var existentes = S.cat;
+          await N.guardarProductos(S.empresa.id, a.items, existentes, function (n) { $('prog-cat').textContent = 'Guardando… ' + fmt(n) + ' de ' + fmt(a.items.length); });
+          S.cargandoCat = false; await cargarCatalogo();
+          var pares = a.items.filter(function (it) { return it.barras && S.cat[it.codigo] && !S.cat[it.barras]; }).map(function (it) { return { codigo: it.barras, producto_id: S.cat[it.codigo].id }; });
+          if (pares.length) { await N.guardarAlternos(S.empresa.id, pares); S.cargandoCat = false; await cargarCatalogo(); }
+          aviso('Catálogo cargado: ' + fmt(S.nCat) + ' productos.'); pintarEquipo();
+        } catch (e) { $('prog-cat').textContent = 'No se pudo guardar: ' + msgError(e); go.disabled = false; cancelar.disabled = false; }
+      } });
+      var cancelar = h('button', { class: 'btn btn-s', type: 'button', text: 'Cancelar', onclick: function () { prev.replaceChildren(); } });
+      prev.replaceChildren(h('div', { class: 'card', style: 'background:var(--soft);margin:8px 0 0' }, info, h('ul', { class: 'lista' }, muestra), go, cancelar));
+    } catch (e) { prev.replaceChildren(h('div', { class: 'aviso mal', text: (e && e.message) || 'No pude leer el archivo.' })); }
+  }
+  function mensajeWhats(cod) { return 'Entra a Ordena: ' + location.origin + location.pathname + '  y escribe el código ' + cod; }
+  function tarjetaJornadas() {
+    var nom = h('input', { type: 'text', maxlength: '60', placeholder: 'Nombre de la persona', 'aria-label': 'Nombre de la persona' });
+    var hrs = h('select', { 'aria-label': 'Duración' }, h('option', { value: '8', text: '8 horas' }), h('option', { value: '14', selected: true, text: '14 horas' }), h('option', { value: '24', text: '24 horas' }));
+    var nuevo = S.ultimoCodigo ? h('div', { class: 'card', style: 'background:var(--soft)' },
+      h('p', { class: 'mut', text: 'Código para ' + S.ultimoCodigo.nombre }), h('div', { class: 'codigo-grande', id: 'cod-nuevo', text: S.ultimoCodigo.codigo }),
+      h('div', { class: 'fila' }, h('a', { class: 'btn btn-p crece', target: '_blank', rel: 'noopener', href: 'https://wa.me/?text=' + encodeURIComponent(mensajeWhats(S.ultimoCodigo.codigo)), text: 'Enviar por WhatsApp' }),
+        h('button', { class: 'btn btn-s', type: 'button', text: 'Copiar', onclick: function () { try { navigator.clipboard.writeText(S.ultimoCodigo.codigo); aviso('Código copiado.'); } catch (e) { aviso('Copia el código a mano.'); } } }))) : null;
+    var lista = h('ul', { class: 'lista' }, (S.jornadas || []).map(function (j) {
+      return h('li', {}, h('div', { class: 'tx' }, h('b', { text: j.nombre_persona }), h('small', { text: j.codigo + ' · vence ' + hora(j.vence) })),
+        h('button', { class: 'btn btn-d btn-c', text: 'Cerrar', onclick: async function () { if (!confirm('¿Cerrar el código de ' + j.nombre_persona + '?')) return; try { await N.cerrarJornada(j.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } }));
+    }));
+    return h('div', { class: 'card' }, h('h3', { text: 'Personas que cuentan' }), h('p', { class: 'mut', text: 'Crea un código por persona. Con él entra desde su celular, sin contraseña.' }),
+      nom, hrs, h('button', { class: 'btn btn-p', text: 'Crear código', onclick: async function () {
+        if (!nom.value.trim()) { aviso('Escribe el nombre de la persona.'); return; }
+        try { var c = await N.crearJornada(S.empresa.id, S.sede.id, nom.value.trim(), Number(hrs.value)); S.ultimoCodigo = { codigo: c, nombre: nom.value.trim() }; pintarEquipo(); } catch (e) { aviso(msgError(e)); }
+      } }), nuevo, (S.jornadas || []).length ? h('h3', { text: 'Códigos activos', style: 'margin-top:6px' }) : null, (S.jornadas || []).length ? lista : null);
+  }
+  function tarjetaZonas() {
+    var nom = h('input', { type: 'text', maxlength: '60', placeholder: 'Ej: Vitrina 1, Bodega, Mostrador', 'aria-label': 'Nueva zona' });
+    return h('div', { class: 'card' }, h('h3', { text: 'Zonas de la tienda' }), h('p', { class: 'mut', text: 'Así sabes dónde se contó cada cosa.' }),
+      S.zonas.length ? h('ul', { class: 'lista' }, S.zonas.map(function (z) {
+        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: z.nombre })),
+          h('button', { class: 'x', 'aria-label': 'Borrar zona', text: '✕', onclick: async function () { if (!confirm('¿Borrar la zona "' + z.nombre + '"? Las lecturas ya hechas se conservan.')) return; try { await N.borrarZona(z.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } }));
+      })) : null,
+      h('div', { class: 'fila' }, h('div', { class: 'crece' }, nom), h('button', { class: 'btn btn-s', text: 'Agregar', onclick: async function () {
+        if (!nom.value.trim()) return; try { await N.crearZona(S.empresa.id, S.sede.id, nom.value.trim()); pintarEquipo(); } catch (e) { aviso(/duplicate|unique|23505/i.test(e.message || '') ? 'Esa zona ya existe.' : msgError(e)); }
+      } })));
+  }
+  function tarjetaEtiquetas() {
+    var n = h('input', { type: 'number', inputmode: 'numeric', min: '1', placeholder: S.siguiente ? String(S.siguiente) : 'Ej: 12350156', 'aria-label': 'Siguiente código' });
+    return h('div', { class: 'card' }, h('h3', { text: 'Numeración de etiquetas' }),
+      h('p', { class: 'mut', text: S.siguiente ? 'El próximo código nuevo será ' + S.siguiente + '.' : 'Aún no está definido el próximo código.' }),
+      h('div', { class: 'fila' }, h('div', { class: 'crece' }, n), h('button', { class: 'btn btn-s', text: 'Guardar', onclick: async function () {
+        var v = Math.floor(Number(n.value)); if (!v || v < 1) { aviso('Escribe un número válido.'); return; }
+        if (S.siguiente && v < S.siguiente && !confirm('Vas a bajar el número de ' + S.siguiente + ' a ' + v + '. Puede repetir códigos que ya existen. ¿Seguir?')) return;
+        try { await N.configurarConsecutivo(S.empresa.id, v); pintarEquipo(); aviso('Guardado.'); } catch (e) { aviso(msgError(e)); }
+      } })));
+  }
+
+  /* ---------- TOTALES en vivo ---------- */
+  async function cargarTotales() {
+    if (!S.conteo) { try { S.conteo = await N.conteoAbierto(S.sede.id); } catch (e) { } }
+    if (!S.conteo) { S.tot = []; pintarTotales(); return; }
+    try { S.tot = await N.totales(S.conteo.id); S.totError = null; } catch (e) { S.totError = msgError(e); }
+    pintarListaTot();
+  }
+  function pintarTotales() {
+    var p = $('p-totales'); if (!p) return;
+    p.replaceChildren(h('div', { id: 'tot-cuerpo' }, h('p', { class: 'mut', text: 'Cargando…' })));
+    cargarTotales();
+  }
+  function pintarListaTot() {
+    var c = $('tot-cuerpo'); if (!c) return;
+    if (!S.conteo) { c.replaceChildren(h('div', { class: 'aviso', text: 'No hay un conteo abierto.' })); return; }
+    var t = S.tot || [], u = 0, prod = 0, sinFicha = 0, lect = 0;
+    t.forEach(function (r) { u += r.cantidad; lect += r.lecturas; if (r.cantidad !== 0) prod++; if (!buscar(r.codigo)) sinFicha++; });
+    var q = ($('tot-q') && $('tot-q').value || '').trim().toLowerCase();
+    var filas = t.filter(function (r) { var p = buscar(r.codigo); return !q || r.codigo.toLowerCase().indexOf(q) >= 0 || (p && p.nombre.toLowerCase().indexOf(q) >= 0); })
+      .sort(function (a, b) { return new Date(b.ultima) - new Date(a.ultima); });
+    var enfoque = document.activeElement && document.activeElement.id === 'tot-q';
+    var busca = $('tot-q') || h('input', { type: 'search', id: 'tot-q', placeholder: 'Buscar por nombre o código', 'aria-label': 'Buscar', oninput: pintarListaTot });
+    c.replaceChildren.apply(c, [
+      S.totError ? h('div', { class: 'aviso mal', text: S.totError }) : null,
+      h('div', { class: 'card' }, h('h3', { text: S.conteo.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades contadas' }),
+        h('div', { class: 'stats' },
+          h('div', { class: 'stat' }, h('b', { text: fmt(prod) }), h('span', { text: 'productos' })),
+          h('div', { class: 'stat' }, h('b', { text: fmt(lect) }), h('span', { text: 'lecturas' })),
+          h('div', { class: 'stat' }, h('b', { text: fmt(sinFicha) }), h('span', { text: 'códigos sin ficha' })),
+          h('div', { class: 'stat' }, h('b', { text: fmt(S.nCat) }), h('span', { text: 'en el catálogo' })))),
+      h('div', { class: 'fila', style: 'margin-bottom:10px' }, h('div', { class: 'crece' }, busca),
+        h('button', { class: 'btn btn-s', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s', text: 'CSV', onclick: descargarCSV })),
+      h('ul', { class: 'lista' }, filas.slice(0, 150).map(function (r) {
+        var p = buscar(r.codigo);
+        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: p ? p.nombre : 'Sin ficha' }), h('small', { text: r.codigo + ' · ' + r.lecturas + ' lect.' })), h('span', { class: 'q', text: fmt(r.cantidad) }));
+      })),
+      filas.length > 150 ? h('p', { class: 'mut', text: 'Mostrando 150 de ' + fmt(filas.length) + '. Usa la búsqueda.' }) : null,
+      !t.length ? h('p', { class: 'mut', text: 'Todavía no hay lecturas.' }) : null
+    ].filter(Boolean));
+    if (enfoque) { var b = $('tot-q'); b.focus(); try { b.setSelectionRange(b.value.length, b.value.length); } catch (e) { } }
+  }
+  function comillas(s) { s = String(s == null ? '' : s); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+  function descargarCSV() {
+    var filas = [['codigo', 'nombre', 'cantidad', 'lecturas']].concat((S.tot || []).map(function (r) { var p = buscar(r.codigo); return [r.codigo, p ? p.nombre : '', r.cantidad, r.lecturas]; }));
+    var csv = '\ufeff' + filas.map(function (f) { return f.map(comillas).join(','); }).join('\r\n');
+    var a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: 'conteo-' + (S.conteo ? S.conteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.csv' });
+    document.body.append(a); a.click(); a.remove();
+  }
+
+  /* ---------- arranque general ---------- */
+  document.addEventListener('visibilitychange', function () { if (document.hidden) L.detener(); else if (S.ctx && S.tab === 'contar' && S.camaraQuerida && !L.activo() && $('cuerpo-contar') && !$('cuerpo-contar').hidden) activarCamara(); });
+  $('tab-contar').addEventListener('click', function () { irTab('contar'); });
+  $('tab-equipo').addEventListener('click', function () { irTab('equipo'); });
+  $('tab-totales').addEventListener('click', function () { irTab('totales'); });
+  $('btn-salir').addEventListener('click', pedirSalir);
+  $('version').textContent = 'v' + VERSION;
+  window.OrdenaApp = { S: S, arrancar: arrancar };
+  arrancar();
+  if ('serviceWorker' in navigator && !window.__SB_MOCK__ && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(function () { });
+})();
