@@ -245,3 +245,20 @@ p.cuentan{margin:16px 0 0;padding:14px;border-radius:16px;background:var(--ink);
 #toast::before{content:"";flex:none;width:18px;height:18px;background:var(--i-check-g) center/contain no-repeat}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- demo ---------- */
+.ventajas{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:12px}
+.ventajas li{display:flex;gap:11px;align-items:flex-start;font-size:16.5px;line-height:1.35}
+.ventajas li::before{content:"✓";flex:none;width:26px;height:26px;margin-top:-1px;border-radius:50%;background:var(--oro);color:var(--on-gold);display:grid;place-items:center;font:800 14px/1 var(--display)}
+.demo-card{background:#FFF7E0;border-color:#EBC96E}
+.demo-card h3{margin-bottom:4px}
+.pasos-demo{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px;counter-reset:paso}
+.pasos-demo li{counter-increment:paso;display:flex;gap:11px;align-items:flex-start;line-height:1.4}
+.pasos-demo li span{flex:1;min-width:0}
+.pasos-demo li::before{content:counter(paso);flex:none;width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--gold-3);display:grid;place-items:center;font:800 15px/1 var(--display)}
+.practica{margin:14px 0 4px}
+.practica .chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip-p{flex:1 1 44%;min-height:58px;padding:8px 12px;text-align:left;font:inherit;color:var(--ink);background:#FFFBF1;border:1.5px dashed var(--gold-2);border-radius:14px;cursor:pointer}
+.chip-p:active{background:#FFEFC7}
+.chip-p b{display:block;font-size:14px;line-height:1.25}
+.chip-p small{display:block;color:var(--muted);font-size:13px;margin-top:2px}

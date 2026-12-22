@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.8';
+  var VERSION = '0.9';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -37,6 +37,7 @@
   function msgError(e) {
     var m = (e && e.message) || String(e || '');
     if (N.esRed(e)) return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.';
+    if (/crear_demo|schema cache|Could not find the function/i.test(m)) return 'La demo todavía no está lista. Avísale a quien te envió el enlace.';
     if (/codigo_invalido/.test(m)) return 'Ese código no existe o ya venció. Pídele uno nuevo al administrador.';
     if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos.';
     if (/anonymous/i.test(m) && /disabled|not allowed/i.test(m)) return 'El administrador debe activar "Allow anonymous sign-ins" en Supabase.';
@@ -92,6 +93,31 @@
     setTimeout(function () { cod.focus(); }, 50);
   }
 
+  /* ---------- demo: entrar sin correo ni contraseña (enlace con ?demo=Nombre de la tienda) ---------- */
+  function demoParam() {
+    try { var q = new URLSearchParams(location.search); return q.has('demo') ? String(q.get('demo') || '') : null; } catch (e) { return null; }
+  }
+  function pantallaDemo(nombre) {
+    var nom = String(nombre || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+    var err = h('div', { class: 'aviso mal', hidden: true });
+    var go = h('button', { class: 'btn btn-p btn-w', id: 'b-demo', type: 'button', text: 'Entrar a la demo' });
+    go.addEventListener('click', async function () {
+      err.hidden = true; go.disabled = true; go.textContent = 'Preparando tu tienda…';
+      try { await N.crearDemo(nom); try { history.replaceState(null, '', location.pathname); } catch (e) { } await arrancar(); }
+      catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar a la demo'; }
+    });
+    pintar(
+      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.svg', alt: 'Ordena, tu inventario' }),
+        h('p', { class: 'frase', text: nom ? 'Demo para ' + nom : 'Prueba Ordena' })),
+      h('div', { class: 'card' },
+        h('ul', { class: 'ventajas' },
+          h('li', { text: 'Crea un código para cada persona y compártelo por WhatsApp.' }),
+          h('li', { text: 'Cada una escanea los productos con la cámara de su celular.' }),
+          h('li', { text: 'Tú ves los totales al instante.' })),
+        err, go,
+        h('p', { class: 'mut', style: 'text-align:center;margin:12px 0 0', text: 'Es una tienda de prueba. No necesitas correo ni contraseña.' })));
+  }
+
   function cabecera(titulo, sub) {
     return h('div', { class: 'portada mini' }, h('img', { class: 'logo-g', src: 'marca.svg', alt: '' }), h('h2', { text: titulo }), sub ? h('p', { class: 'mut', text: sub }) : null);
   }
@@ -140,7 +166,7 @@
   async function salirYa() { await N.salir(); S.ctx = null; pantallaInicio(); }
   async function pedirSalir() {
     var e = N.estado(), extra = (e.pendientes || e.malas) ? '\n\nOJO: tienes ' + (e.pendientes + e.malas) + ' lecturas sin enviar. Si sales ahora se pierden.' : (S.fotosPend ? '\n\nOJO: tienes ' + textoFotos() + '. Espera a que se suban antes de salir.' : '');
-    if (confirm('¿Salir de Ordena?' + extra)) salirYa();
+    if (confirm(S.demo && S.admin ? '¿Salir de la demo?\n\nSi sales, esta tienda de prueba se pierde.' + extra : '¿Salir de Ordena?' + extra)) salirYa();
   }
 
   /* ---------- arranque ---------- */
@@ -162,6 +188,9 @@
       else if (N.esRed(e)) { pantallaError(msgError(e)); return; }
       else { pantallaError(msgError(e)); return; }
     }
+    var dm = demoParam();
+    if (dm !== null && (!ctx || ctx.rol === 'sin-sesion')) { pantallaDemo(dm); return; }
+    if (dm !== null) { try { history.replaceState(null, '', location.pathname); } catch (e) { } }
     if (!ctx) { pantallaInicio(); return; }
     if (ctx.rol === 'sin-sesion') { await N.salir(); pantallaInicio('Tu entrada ya no es válida. Escribe un código nuevo.'); return; }
     if (ctx.rol === 'admin' && !ctx.empresa) { pantallaCrearEmpresa(); return; }
@@ -170,7 +199,7 @@
   }
 
   function montar(ctx) {
-    S.ctx = ctx; S.empresa = ctx.empresa; S.sede = ctx.sede; S.admin = ctx.rol === 'admin';
+    S.ctx = ctx; S.empresa = ctx.empresa; S.sede = ctx.sede; S.admin = ctx.rol === 'admin'; S.demo = /\s[·\-]\s*demo$/i.test(String((ctx.empresa && ctx.empresa.nombre) || ''));
     S.propios = {}; S.ultimos = []; S.conteo = null; S.zonas = []; S.tab = S.admin ? 'equipo' : 'contar';
     S.zonaId = N.lget('ordena.zona.' + ctx.user.id, null);
     N.abrirCola(ctx.user.id); S.foto = null; S.resItem = null; F.activar(ctx.empresa.id); contarFotos();
@@ -321,6 +350,16 @@
   function pintarCat(txt) {
     var e = $('cat-estado'); if (!e) return;
     e.textContent = txt || (S.nCat ? 'Catálogo: ' + fmt(S.nCat) + ' productos' : 'Sin catálogo cargado: los códigos se guardan igual.');
+    pintarPractica();
+  }
+  function pintarPractica() {
+    var e = $('practica'); if (!e) return;
+    var lista = S.demo ? Object.keys(S.cat).sort().map(function (k) { return S.cat[k]; }).filter(function (p) { return p && p.nombre; }).slice(0, 4) : [];
+    e.hidden = !lista.length; if (!lista.length) { e.replaceChildren(); return; }
+    e.replaceChildren(h('p', { class: 'mut', style: 'margin:0 0 8px', text: 'Practica sin cámara: toca un producto para contarlo.' }),
+      h('div', { class: 'chips' }, lista.map(function (p) {
+        return h('button', { class: 'chip-p', type: 'button', onclick: function () { preparaAudio(); sumar(p.codigo, S.qty, true); } }, h('b', { text: p.nombre }), h('small', { text: plata(p.precio) }));
+      })));
   }
   function pintarTu() {
     var e = $('tu'); if (!e) return;
@@ -463,6 +502,7 @@
         h('p', { class: 'mut', style: 'margin:12px 0 6px', text: '¿No se puede escanear? Escribe el código.' }),
         h('form', { class: 'fila', style: 'margin:0 0 4px', onsubmit: function (ev) { ev.preventDefault(); preparaAudio(); if (sumar(man.value, S.qty, true)) { man.value = ''; } } },
           h('div', { class: 'crece' }, man), h('button', { class: 'btn btn-s', type: 'submit', text: 'Ingresar' })),
+        h('div', { id: 'practica', class: 'practica', hidden: true }),
         h('button', { class: 'btn btn-p btn-w btn-nuevo', id: 'b-sincodigo', type: 'button', onclick: sinCodigo },
           h('i', { class: 'ico ico-nuevo', 'aria-hidden': 'true' }),
           h('span', { class: 'tx2' }, h('b', { text: 'Este producto no tiene código' }), h('small', { text: 'Generar uno nuevo con Ordena' }))),
@@ -497,7 +537,16 @@
       var r = await Promise.all([N.conteoAbierto(S.sede.id), N.zonas(S.sede.id), N.jornadas(S.empresa.id), N.consecutivo(S.empresa.id)]);
       S.conteo = r[0]; S.zonas = r[1]; S.jornadas = r[2]; S.siguiente = r[3];
     } catch (e) { p.replaceChildren(h('div', { class: 'aviso mal', text: msgError(e) }), h('button', { class: 'btn btn-s', text: 'Reintentar', onclick: pintarEquipo })); return; }
-    p.replaceChildren(tarjetaConteo(), tarjetaCatalogo(), tarjetaJornadas(), tarjetaZonas(), tarjetaEtiquetas());
+    p.replaceChildren.apply(p, [S.demo ? tarjetaDemo() : null, tarjetaConteo(), tarjetaCatalogo(), tarjetaJornadas(), tarjetaZonas(), tarjetaEtiquetas()].filter(Boolean));
+  }
+  function tarjetaDemo() {
+    return h('div', { class: 'card demo-card', id: 'card-demo' },
+      h('h3', { text: 'Estás en una demo' }),
+      h('p', { class: 'mut', text: 'Es una tienda de prueba. Haz estos 3 pasos:' }),
+      h('ol', { class: 'pasos-demo' },
+        h('li', {}, h('span', {}, h('b', { text: 'Crea un código. ' }), 'Abajo, en «Personas que cuentan». Luego compártelo por WhatsApp.')),
+        h('li', {}, h('span', {}, h('b', { text: 'Cuenta. ' }), 'Toca «2 Iniciar conteo» y escanea un código de barras, o toca un producto de práctica.')),
+        h('li', {}, h('span', {}, h('b', { text: 'Mira los totales. ' }), 'Toca «3 Ver totales».'))));
   }
   function hoyTxt() { return new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }); }
   function tarjetaConteo() {

@@ -50,7 +50,8 @@
   async function contexto() {
     var s = await sesion(); if (!s) return null;
     var u = s.user, c = init();
-    if (u.is_anonymous) {
+    var ms = chk(await c.from('miembros').select('empresa_id,rol').eq('user_id', u.id));
+    if (u.is_anonymous && !ms.length) {
       var fila = chk(await c.from('sesiones').select('jornada_id,empresa_id,sede_id,nombre').eq('user_id', u.id).limit(1))[0];
       if (!fila) return { rol: 'sin-sesion', user: u };
       var e = chk(await c.from('empresas').select('id,nombre').eq('id', fila.empresa_id).limit(1))[0];
@@ -58,11 +59,17 @@
       var ok = chk(await c.rpc('tiene_acceso', { emp: fila.empresa_id }));
       return { rol: 'emp', user: u, nombre: fila.nombre, empresa: e || { id: fila.empresa_id, nombre: '' }, sede: sd || { id: fila.sede_id, nombre: '' }, acceso: ok === true };
     }
-    var ms = chk(await c.from('miembros').select('empresa_id,rol').eq('user_id', u.id));
     if (!ms.length) return { rol: 'admin', user: u, empresa: null };
     var emp = chk(await c.from('empresas').select('id,nombre').in('id', ms.map(function (m) { return m.empresa_id; })).order('nombre'))[0];
     var sedes = chk(await c.from('sedes').select('id,nombre').eq('empresa_id', emp.id).order('nombre'));
     return { rol: 'admin', user: u, empresa: emp, sede: sedes[0], sedes: sedes, acceso: true };
+  }
+  /* Demo: entra sin correo ni contraseña y recibe una tienda de prueba con productos de ejemplo */
+  async function crearDemo(nombre) {
+    var c = init(), s = await sesion();
+    if (s && !s.user.is_anonymous) throw new Error('Ya tienes una sesión abierta. Sal primero para probar la demo.');
+    if (!s) chk(await c.auth.signInAnonymously());
+    return chk(await c.rpc('crear_demo', { p_nombre: nombre || 'Mi tienda' }));
   }
   async function crearEmpresa(nombre, sede) { return chk(await init().rpc('crear_empresa', { p_nombre: nombre, p_sede: sede || 'Principal' })); }
 
@@ -259,7 +266,7 @@
     uuid: uuid, esRed: esRed, init: init,
     nombrarProducto: nombrarProducto,
     sesion: sesion, entrarAdmin: entrarAdmin, crearCuenta: crearCuenta, entrarCodigo: entrarCodigo, salir: salir,
-    contexto: contexto, crearEmpresa: crearEmpresa,
+    contexto: contexto, crearEmpresa: crearEmpresa, crearDemo: crearDemo,
     conteoAbierto: conteoAbierto, abrirConteo: abrirConteo, cerrarConteo: cerrarConteo,
     zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
     jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
