@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.2';
+  var VERSION = '0.3';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -167,7 +167,7 @@
 
   function montar(ctx) {
     S.ctx = ctx; S.empresa = ctx.empresa; S.sede = ctx.sede; S.admin = ctx.rol === 'admin';
-    S.propios = {}; S.ultimos = []; S.conteo = null; S.zonas = []; S.tab = 'contar';
+    S.propios = {}; S.ultimos = []; S.conteo = null; S.zonas = []; S.tab = S.admin ? 'equipo' : 'contar';
     S.zonaId = N.lget('ordena.zona.' + ctx.user.id, null);
     N.abrirCola(ctx.user.id); S.foto = null; S.resItem = null; F.activar(ctx.empresa.id); contarFotos();
     $('sub').textContent = (S.empresa.nombre || '') + (S.sede && S.sede.nombre && S.sede.nombre.trim().toLowerCase() !== 'principal' ? ' · ' + S.sede.nombre : '');
@@ -178,6 +178,7 @@
     if (!ctx.acceso) { bloqueo('Tu jornada terminó. Pídele al administrador un código nuevo.', true); return; }
     cargarConteo(true);
     cargarCatalogo();
+    if (S.admin) pintarEquipo();
     clearInterval(S.timerConteo); S.timerConteo = setInterval(function () { if (S.tab === 'contar' && !document.hidden) cargarConteo(false); }, 20000);
   }
 

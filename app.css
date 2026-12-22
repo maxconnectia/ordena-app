@@ -208,9 +208,9 @@ ul.lista li.anulado{opacity:.45;text-decoration:line-through}
 /* ---------- pestañas ---------- */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;justify-content:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#241D15,#16120E);box-shadow:0 -10px 28px -12px rgba(26,22,18,.55)}
 .tabs-in{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;max-width:560px}
-.tab{display:grid;justify-items:center;align-content:center;gap:3px;min-height:58px;border:0;border-radius:16px;background:none;font-size:12px;font-weight:700;color:#BDB09B;cursor:pointer;transition:background .15s,color .15s}
-.tab::before{content:"";width:24px;height:24px;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
-#tab-contar{--ic:var(--i-escaner)}#tab-equipo{--ic:var(--i-equipo)}#tab-totales{--ic:var(--i-totales)}
+.tab{display:grid;justify-items:center;align-content:center;gap:5px;min-height:80px;padding:6px 4px;border:0;border-radius:18px;background:none;font-size:14.5px;line-height:1.12;font-weight:800;color:#D3C7B2;text-align:center;cursor:pointer;transition:background .15s,color .15s}
+.tab .n{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--gold);color:var(--gold);font:800 19px/1 var(--display);font-style:normal}
+.tab[aria-selected=true] .n{background:var(--ink);border-color:var(--ink);color:var(--gold-3)}
 .tab[aria-selected=true]{background:var(--oro);color:var(--ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 14px -6px rgba(243,174,47,.8)}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translate(-50%,8px);max-width:92vw;display:flex;align-items:center;gap:9px;padding:11px 18px 11px 14px;border-radius:99px;background:var(--ink);border:1px solid rgba(243,174,47,.45);color:#fff;font-weight:600;font-size:14px;z-index:20;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:0 10px 26px -8px rgba(0,0,0,.5)}
 #toast::before{content:"";flex:none;width:18px;height:18px;background:var(--i-check-g) center/contain no-repeat}
