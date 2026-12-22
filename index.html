@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ordena</title>
-<meta name="theme-color" content="#FFFFFF">
+<meta name="theme-color" content="#1A1612">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="marca.svg">
 <link rel="icon" type="image/png" href="icono-48.png">
-<link rel="apple-touch-icon" href="icono-96.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fuentes/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fuentes/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top">
-  <div class="marca"><img class="logo" src="icono-48.png" alt=""><div><b>Ordena</b><small id="sub"></small></div></div>
+<header class="top" id="top" hidden>
+  <div class="marca"><img class="logo" src="marca.svg" alt=""><div class="marca-t"><b class="sr">Ordena</b><img class="nombre" src="texto.svg" alt=""><small id="sub"></small></div></div>
   <div class="der"><span id="sync" class="chip" data-e="ok" role="status" hidden>Todo guardado</span><button id="btn-salir" class="salir" type="button" hidden>Salir</button></div>
 </header>
 <main id="app"></main>

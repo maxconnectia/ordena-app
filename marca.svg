@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="250 12 432 432" role="img" aria-label="Ordena"><defs>
+ <linearGradient id="goldMetal" x1="5%" y1="0%" x2="95%" y2="100%">
+  <stop offset="0" stop-color="#BF701A"/>
+  <stop offset=".14" stop-color="#FFE49B"/>
+  <stop offset=".31" stop-color="#FDC055"/>
+  <stop offset=".48" stop-color="#ED991D"/>
+  <stop offset=".68" stop-color="#A8510D"/>
+  <stop offset=".88" stop-color="#FFA51D"/>
+  <stop offset="1" stop-color="#FFE3A0"/>
+ </linearGradient>
+ <linearGradient id="goldLight" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#FFF0B2"/>
+  <stop offset=".38" stop-color="#ECA333"/>
+  <stop offset=".78" stop-color="#B76A18"/>
+  <stop offset="1" stop-color="#F7CC62"/>
+ </linearGradient>
+ <linearGradient id="goldTop" x1="0" y1="0" x2="1" y2=".45">
+  <stop offset="0" stop-color="#FFE9A2"/>
+  <stop offset=".29" stop-color="#F8B13A"/>
+  <stop offset=".65" stop-color="#B96715"/>
+  <stop offset=".92" stop-color="#FFF2BB"/>
+  <stop offset="1" stop-color="#FFD16F"/>
+ </linearGradient>
+ <linearGradient id="goldCube" x1=".2" y1="0" x2=".8" y2="1">
+  <stop offset="0" stop-color="#FFDF7C"/>
+  <stop offset=".45" stop-color="#E9A538"/>
+  <stop offset="1" stop-color="#A85D16"/>
+ </linearGradient>
+ <linearGradient id="letterBlack" x1="0" y1="0" x2=".35" y2="1">
+  <stop offset="0" stop-color="#373029"/>
+  <stop offset=".3" stop-color="#0F0F10"/>
+  <stop offset="1" stop-color="#1B1714"/>
+ </linearGradient>
+ <linearGradient id="iconBlack" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#1A1818"/>
+  <stop offset=".5" stop-color="#28221B"/>
+  <stop offset="1" stop-color="#0A0A0A"/>
+ </linearGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+  <feGaussianBlur stdDeviation="8"/>
+ </filter>
+</defs><g id="icon">
+
+<rect x="256" y="26" width="420" height="404" rx="88" fill="url(#iconBlack)" stroke="#BD751B" stroke-width="2"/>
+<!-- thick continuous O-like ribbon from chosen reference -->
+<path d="M345 27 H577 C636 27 673 68 674 127 L674 187
+ C668 147 637 112 582 112 H444
+ C391 112 353 144 353 191 V317
+ C353 364 388 395 438 395 H464
+ C478 413 495 424 520 429 H344
+ C291 429 257 388 257 329 V124
+ C257 65 290 27 345 27 Z"
+ fill="url(#goldMetal)" stroke="#FFDA7B" stroke-width="2" stroke-linejoin="round"/>
+<path d="M345 33 H580 C624 33 651 54 663 89" fill="none" stroke="#FFF1BA" opacity=".68" stroke-width="3" stroke-linecap="round"/>
+<path d="M262 132 V321 C262 369 288 416 338 423" fill="none" stroke="#C97620" opacity=".62" stroke-width="4"/>
+<!-- recessed interior surface -->
+<path d="M446 119 H573 C632 119 666 158 666 219 V335 C666 391 634 423 580 423 H474 V337 H437 C396 337 361 312 361 277 V191 C361 148 393 119 446 119 Z"
+ fill="url(#iconBlack)" opacity=".98"/>
+<!-- checkmark -->
+<path d="M379 203 L402 180 L430 209 L512 140 L535 163 L430 266 Z" fill="#17100B" opacity=".8" transform="translate(6 7)"/>
+<path d="M379 203 L402 180 L430 209 L512 140 L535 163 L430 266 Z" fill="url(#goldLight)" stroke="#F8D57E" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M382 204 L403 183 L431 212 L513 143" fill="none" stroke="#FFF4B7" opacity=".62" stroke-width="3"/>
+<!-- product tiles -->
+<rect x="480" y="262" width="86" height="68" rx="2" fill="#0E0A07" opacity=".9"/>
+<rect x="479" y="261" width="85" height="66" rx="1.5" fill="url(#goldCube)" stroke="#FFDA82" stroke-width="1.7"/>
+<path d="M481 264 H562" stroke="#FFF0AF" stroke-width="2" opacity=".75"/>
+<rect x="573" y="201" width="90" height="76" rx="2" fill="#0E0A07" opacity=".9"/>
+<rect x="571" y="199" width="91" height="72" rx="2" fill="url(#goldCube)" stroke="#FFDF86" stroke-width="1.7"/>
+<path d="M573 203 H660" stroke="#FFF0AF" stroke-width="2" opacity=".75"/>
+<rect x="480" y="338" width="86" height="77" rx="2" fill="#0E0A07" opacity=".9"/>
+<rect x="479" y="336" width="85" height="74" rx="1" fill="url(#goldCube)" stroke="#E9A947" stroke-width="1.6"/>
+<path d="M481 339 H562" stroke="#FFE5A4" stroke-width="2" opacity=".65"/>
+<path d="M573 281 H661 V360 C661 397 644 413 604 413 H572 Z" fill="url(#goldCube)" stroke="#DA8A2A" stroke-width="1.7"/>
+<path d="M574 283 H660" stroke="#FFF0B4" stroke-width="2" opacity=".68"/>
+</g></svg>

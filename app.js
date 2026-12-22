@@ -60,8 +60,8 @@
   }
 
   /* ---------- pantallas de entrada ---------- */
-  function pintar(...nodos) { stopTimers(); L.detener(); raiz.replaceChildren(...nodos.filter(Boolean)); $('nav').hidden = true; $('sync').hidden = true; $('btn-salir').hidden = true; $('sub').textContent = ''; }
-  function cargando(txt) { pintar(h('div', { class: 'centro' }, h('img', { class: 'logo-g', src: 'icono-96.png', alt: '' }), h('p', { class: 'mut', text: txt || 'Cargando…' }))); }
+  function pintar(...nodos) { stopTimers(); L.detener(); raiz.replaceChildren(...nodos.filter(Boolean)); $('top').hidden = true; $('nav').hidden = true; $('sync').hidden = true; $('btn-salir').hidden = true; $('sub').textContent = ''; }
+  function cargando(txt) { pintar(h('div', { class: 'centro' }, h('img', { class: 'logo-g latir', src: 'marca.svg', alt: '' }), h('p', { class: 'mut', text: txt || 'Cargando…' }))); }
   function stopTimers() { clearInterval(S.timerTot); clearInterval(S.timerConteo); S.timerTot = S.timerConteo = null; }
 
   function pantallaInicio(mensaje) {
@@ -77,8 +77,8 @@
       catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar'; }
     } }, h('label', { class: 'l' }, 'Código de tu jornada', cod), h('label', { class: 'l' }, 'Tu nombre', nom), err, go);
     pintar(
-      h('div', { class: 'centro', style: 'min-height:auto;padding:12px 0' }, h('img', { class: 'logo-g', src: 'icono-96.png', alt: '' }), h('h2', { text: 'Ordena' }),
-        h('p', { class: 'mut', text: 'Entra con el código que te dio tu administrador.' })),
+      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.svg', alt: 'Ordena, tu inventario' }),
+        h('p', { class: 'frase', text: 'Entra con el código que te dio tu administrador.' })),
       mensaje ? h('div', { class: 'aviso', text: mensaje }) : null,
       form,
       h('div', { class: 'sep', text: 'o' }),
@@ -87,6 +87,9 @@
     setTimeout(function () { cod.focus(); }, 50);
   }
 
+  function cabecera(titulo, sub) {
+    return h('div', { class: 'portada mini' }, h('img', { class: 'logo-g', src: 'marca.svg', alt: '' }), h('h2', { text: titulo }), sub ? h('p', { class: 'mut', text: sub }) : null);
+  }
   function pantallaAdmin(nueva) {
     var crear = nueva === true;
     var mail = h('input', { type: 'email', autocomplete: 'email', placeholder: 'correo@ejemplo.com', required: true, 'aria-label': 'Correo' });
@@ -105,7 +108,7 @@
       }
     } }, h('label', { class: 'l' }, 'Correo', mail), h('label', { class: 'l' }, 'Contraseña', pass), err, go);
     pintar(
-      h('h2', { text: crear ? 'Crear cuenta de administrador' : 'Administrador' }),
+      cabecera(crear ? 'Crear cuenta de administrador' : 'Administrador', crear ? 'Con tu correo y una contraseña.' : 'Entra con tu correo.'),
       form,
       h('button', { class: 'btn btn-s btn-w', type: 'button', text: crear ? 'Ya tengo cuenta' : 'Crear cuenta nueva', onclick: function () { pantallaAdmin(!crear); } }),
       h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Volver', onclick: function () { pantallaInicio(); } })
@@ -117,7 +120,7 @@
     var sede = h('input', { type: 'text', maxlength: '80', value: 'Principal', required: true, 'aria-label': 'Nombre de la tienda o sede' });
     var err = h('div', { class: 'aviso mal', hidden: true });
     var go = h('button', { class: 'btn btn-p btn-w', type: 'submit', text: 'Crear mi negocio' });
-    pintar(h('h2', { text: 'Tu negocio' }), h('p', { class: 'mut', text: 'Solo se hace una vez.' }),
+    pintar(cabecera('Tu negocio', 'Solo se hace una vez.'),
       h('form', { class: 'card', onsubmit: async function (ev) {
         ev.preventDefault(); err.hidden = true; go.disabled = true;
         try { await N.crearEmpresa(nom.value.trim(), sede.value.trim()); await arrancar(); }
@@ -158,8 +161,8 @@
     S.propios = {}; S.ultimos = []; S.conteo = null; S.zonas = []; S.tab = 'contar';
     S.zonaId = N.lget('ordena.zona.' + ctx.user.id, null);
     N.abrirCola(ctx.user.id);
-    $('sub').textContent = (S.empresa.nombre || '') + (S.sede && S.sede.nombre ? ' · ' + S.sede.nombre : '');
-    $('sync').hidden = false; $('btn-salir').hidden = false; $('nav').hidden = !S.admin;
+    $('sub').textContent = (S.empresa.nombre || '') + (S.sede && S.sede.nombre && S.sede.nombre.trim().toLowerCase() !== 'principal' ? ' · ' + S.sede.nombre : '');
+    $('top').hidden = false; $('sync').hidden = false; $('btn-salir').hidden = false; $('nav').hidden = !S.admin;
     raiz.replaceChildren(construirContar(), h('section', { id: 'p-equipo', hidden: true }), h('section', { id: 'p-totales', hidden: true }));
     marcarTab(); pintarResultado(null); pintarQty(); pintarTu(); pintarUltimos(); pintarCat();
     pintarSync(N.estado());
@@ -291,7 +294,7 @@
     u.replaceChildren.apply(u, S.ultimos.slice(0, 12).map(function (it) {
       return h('li', { class: it.anulado ? 'anulado' : '' },
         h('div', { class: 'tx' }, h('b', { text: it.nombre || 'Sin ficha' }), h('small', { text: it.codigo + ' · ' + hora(it.t) })),
-        h('span', { class: 'q', text: (it.cant > 0 ? '+' : '') + it.cant }),
+        h('span', { class: 'q' + (it.cant < 0 ? ' neg' : ''), text: (it.cant > 0 ? '+' : '') + it.cant }),
         it.anulado ? null : h('button', { class: 'x', 'aria-label': 'Deshacer', text: '✕', onclick: function () { deshacer(it); } }));
     }));
   }
@@ -306,7 +309,7 @@
     var item = { id: fila.id, codigo: fila.codigo, nombre: p ? p.nombre : null, precio: p ? p.precio : null, cant: cant, t: fila.creado, anulado: false, fila: fila };
     S.ultimos.unshift(item); if (S.ultimos.length > 60) S.ultimos.pop();
     pintarResultado(item); pintarUltimos(); pintarTu();
-    var f = $('flash'); if (f) { f.className = 'flash on' + (p ? '' : ' mal'); setTimeout(function () { f.className = 'flash'; }, 120); }
+    var f = $('flash'); if (f) { f.className = 'flash on' + (p ? '' : ' mal'); setTimeout(function () { f.className = 'flash'; }, 420); }
     pitar(!!p);
     if (S.qty !== 1) { S.qty = 1; pintarQty(); }
     return true;
@@ -353,7 +356,7 @@
           h('div', { class: 'crece' }, man), h('button', { class: 'btn btn-s', type: 'submit', text: 'Sumar' })),
         h('div', { class: 'tu', id: 'tu', style: 'margin:6px 0 10px' }),
         h('p', { class: 'mut', id: 'cat-estado', style: 'margin-bottom:10px' }),
-        h('h3', { text: 'Últimas lecturas' }), h('ul', { class: 'lista', id: 'ultimos' })
+        h('h3', { class: 'ic ic-lista', text: 'Últimas lecturas' }), h('ul', { class: 'lista', id: 'ultimos' })
       )
     );
   }
@@ -387,7 +390,7 @@
   function hoyTxt() { return new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }); }
   function tarjetaConteo() {
     if (S.conteo) {
-      return h('div', { class: 'card' }, h('h3', { text: 'Conteo abierto' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
+      return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo abierto' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
         h('p', { class: 'mut', text: 'Desde ' + new Date(S.conteo.abierto).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) }),
         h('button', { class: 'btn btn-d', text: 'Cerrar conteo', onclick: async function () {
           if (!confirm('¿Cerrar el conteo "' + S.conteo.nombre + '"?\n\nDespués de cerrarlo nadie podrá sumar más lecturas.')) return;
@@ -395,7 +398,7 @@
         } }));
     }
     var nom = h('input', { type: 'text', maxlength: '80', value: 'Conteo ' + hoyTxt(), 'aria-label': 'Nombre del conteo' });
-    return h('div', { class: 'card' }, h('h3', { text: 'Conteo' }), h('p', { class: 'mut', text: 'No hay un conteo abierto.' }), nom,
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo' }), h('p', { class: 'mut', text: 'No hay un conteo abierto.' }), nom,
       h('button', { class: 'btn btn-p', text: 'Abrir conteo', onclick: async function () {
         if (!nom.value.trim()) return;
         try { S.conteo = await N.abrirConteo(S.empresa.id, S.sede.id, nom.value.trim()); S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo abierto.'); } catch (e) { aviso(msgError(e)); }
@@ -404,7 +407,7 @@
 
   function tarjetaCatalogo() {
     var arch = h('input', { type: 'file', id: 'f-cat', accept: '.xlsx,.csv,.txt', hidden: true, onchange: elegirArchivoCat });
-    return h('div', { class: 'card', id: 'card-cat' }, h('h3', { text: 'Catálogo de productos' }),
+    return h('div', { class: 'card', id: 'card-cat' }, h('h3', { class: 'ic ic-catalogo', text: 'Catálogo de productos' }),
       h('p', { class: 'mut', text: S.nCat ? fmt(S.nCat) + ' productos cargados.' : 'Aún no hay productos cargados.' }),
       h('p', { class: 'mut', text: 'Sube el Excel de Siigo (con código y nombre). Los que ya existen se actualizan y no se borra nada.' }),
       h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s', type: 'button', text: 'Elegir Excel o CSV', onclick: function () { arch.click(); } }));
@@ -446,7 +449,7 @@
       return h('li', {}, h('div', { class: 'tx' }, h('b', { text: j.nombre_persona }), h('small', { text: j.codigo + ' · vence ' + hora(j.vence) })),
         h('button', { class: 'btn btn-d btn-c', text: 'Cerrar', onclick: async function () { if (!confirm('¿Cerrar el código de ' + j.nombre_persona + '?')) return; try { await N.cerrarJornada(j.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } }));
     }));
-    return h('div', { class: 'card' }, h('h3', { text: 'Personas que cuentan' }), h('p', { class: 'mut', text: 'Crea un código por persona. Con él entra desde su celular, sin contraseña.' }),
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-equipo', text: 'Personas que cuentan' }), h('p', { class: 'mut', text: 'Crea un código por persona. Con él entra desde su celular, sin contraseña.' }),
       nom, hrs, h('button', { class: 'btn btn-p', text: 'Crear código', onclick: async function () {
         if (!nom.value.trim()) { aviso('Escribe el nombre de la persona.'); return; }
         try { var c = await N.crearJornada(S.empresa.id, S.sede.id, nom.value.trim(), Number(hrs.value)); S.ultimoCodigo = { codigo: c, nombre: nom.value.trim() }; pintarEquipo(); } catch (e) { aviso(msgError(e)); }
@@ -454,7 +457,7 @@
   }
   function tarjetaZonas() {
     var nom = h('input', { type: 'text', maxlength: '60', placeholder: 'Ej: Vitrina 1, Bodega, Mostrador', 'aria-label': 'Nueva zona' });
-    return h('div', { class: 'card' }, h('h3', { text: 'Zonas de la tienda' }), h('p', { class: 'mut', text: 'Así sabes dónde se contó cada cosa.' }),
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-zona', text: 'Zonas de la tienda' }), h('p', { class: 'mut', text: 'Así sabes dónde se contó cada cosa.' }),
       S.zonas.length ? h('ul', { class: 'lista' }, S.zonas.map(function (z) {
         return h('li', {}, h('div', { class: 'tx' }, h('b', { text: z.nombre })),
           h('button', { class: 'x', 'aria-label': 'Borrar zona', text: '✕', onclick: async function () { if (!confirm('¿Borrar la zona "' + z.nombre + '"? Las lecturas ya hechas se conservan.')) return; try { await N.borrarZona(z.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } }));
@@ -465,7 +468,7 @@
   }
   function tarjetaEtiquetas() {
     var n = h('input', { type: 'number', inputmode: 'numeric', min: '1', placeholder: S.siguiente ? String(S.siguiente) : 'Ej: 12350156', 'aria-label': 'Siguiente código' });
-    return h('div', { class: 'card' }, h('h3', { text: 'Numeración de etiquetas' }),
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-etiqueta', text: 'Numeración de etiquetas' }),
       h('p', { class: 'mut', text: S.siguiente ? 'El próximo código nuevo será ' + S.siguiente + '.' : 'Aún no está definido el próximo código.' }),
       h('div', { class: 'fila' }, h('div', { class: 'crece' }, n), h('button', { class: 'btn btn-s', text: 'Guardar', onclick: async function () {
         var v = Math.floor(Number(n.value)); if (!v || v < 1) { aviso('Escribe un número válido.'); return; }
@@ -495,15 +498,15 @@
     var filas = t.filter(function (r) { var p = buscar(r.codigo); return !q || r.codigo.toLowerCase().indexOf(q) >= 0 || (p && p.nombre.toLowerCase().indexOf(q) >= 0); })
       .sort(function (a, b) { return new Date(b.ultima) - new Date(a.ultima); });
     var enfoque = document.activeElement && document.activeElement.id === 'tot-q';
-    var busca = $('tot-q') || h('input', { type: 'search', id: 'tot-q', placeholder: 'Buscar por nombre o código', 'aria-label': 'Buscar', oninput: pintarListaTot });
+    var busca = $('tot-q') || h('input', { type: 'search', id: 'tot-q', placeholder: 'Buscar producto', 'aria-label': 'Buscar', oninput: pintarListaTot });
     c.replaceChildren.apply(c, [
       S.totError ? h('div', { class: 'aviso mal', text: S.totError }) : null,
-      h('div', { class: 'card' }, h('h3', { text: S.conteo.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades contadas' }),
+      h('div', { class: 'card hero-t' }, h('h3', { text: S.conteo.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades contadas' }),
         h('div', { class: 'stats' },
-          h('div', { class: 'stat' }, h('b', { text: fmt(prod) }), h('span', { text: 'productos' })),
-          h('div', { class: 'stat' }, h('b', { text: fmt(lect) }), h('span', { text: 'lecturas' })),
-          h('div', { class: 'stat' }, h('b', { text: fmt(sinFicha) }), h('span', { text: 'códigos sin ficha' })),
-          h('div', { class: 'stat' }, h('b', { text: fmt(S.nCat) }), h('span', { text: 'en el catálogo' })))),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-oro', 'aria-hidden': 'true' }), h('b', { text: fmt(prod) }), h('span', { text: 'productos' })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-ok', 'aria-hidden': 'true' }), h('b', { text: fmt(lect) }), h('span', { text: 'lecturas' })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-av', 'aria-hidden': 'true' }), h('b', { text: fmt(sinFicha) }), h('span', { text: 'códigos sin ficha' })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-in', 'aria-hidden': 'true' }), h('b', { text: fmt(S.nCat) }), h('span', { text: 'en el catálogo' })))),
       h('div', { class: 'fila', style: 'margin-bottom:10px' }, h('div', { class: 'crece' }, busca),
         h('button', { class: 'btn btn-s', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s', text: 'CSV', onclick: descargarCSV })),
       h('ul', { class: 'lista' }, filas.slice(0, 150).map(function (r) {
