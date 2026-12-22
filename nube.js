@@ -187,6 +187,22 @@
     var d = chk(await init().storage.from('fotos').createSignedUrl(ruta, 3600));
     return d && d.signedUrl;
   }
+  /* Le pone nombre a un producto que se contó sin nombre. Si ni siquiera existe en el catálogo, lo crea. */
+  async function nombrarProducto(empId, codigo, nombre, id) {
+    nombre = String(nombre || '').trim();
+    if (!nombre) throw new Error('Escribe el nombre.');
+    var c = init(), cols = 'id,codigo,nombre,precio,foto_path';
+    var q = c.from('productos').select(cols).eq('empresa_id', empId);
+    var p = chk(await (id ? q.eq('id', id) : q.eq('codigo', codigo)).limit(1))[0];
+    if (!p) {
+      chk(await c.from('productos').upsert({ empresa_id: empId, codigo: codigo, nombre: nombre, origen: 'conteo' }, { onConflict: 'empresa_id,codigo', ignoreDuplicates: true }));
+      p = chk(await c.from('productos').select(cols).eq('empresa_id', empId).eq('codigo', codigo).limit(1))[0];
+    }
+    if (!p) throw new Error('No se pudo guardar el nombre.');
+    chk(await c.from('productos').update({ nombre: nombre }).eq('id', p.id).eq('empresa_id', empId));
+    p.nombre = nombre;
+    return p;
+  }
   async function reservarCodigo(emp) { return chk(await init().rpc('reservar_codigos', { p_empresa: emp, p_cantidad: 1 })); }
 
   /* ---------- cola: cada lectura se guarda en el celular y se sube cuando hay señal ---------- */
@@ -241,6 +257,7 @@
 
   window.Nube = {
     uuid: uuid, esRed: esRed, init: init,
+    nombrarProducto: nombrarProducto,
     sesion: sesion, entrarAdmin: entrarAdmin, crearCuenta: crearCuenta, entrarCodigo: entrarCodigo, salir: salir,
     contexto: contexto, crearEmpresa: crearEmpresa,
     conteoAbierto: conteoAbierto, abrirConteo: abrirConteo, cerrarConteo: cerrarConteo,

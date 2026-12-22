@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.6';
+  var VERSION = '0.7';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -650,30 +650,74 @@
     var c = $('tot-cuerpo'); if (!c) return;
     var cn = S.totConteo;
     if (!cn) { c.replaceChildren(h('div', { class: 'aviso', text: 'Todavía no hay un conteo. Inicia uno en 1 · Preparar conteo.' })); return; }
-    var t = S.tot || [], u = 0, prod = 0, sinFicha = 0, lect = 0;
-    t.forEach(function (r) { u += r.cantidad; lect += r.lecturas; if (r.cantidad !== 0) prod++; var pf = buscar(r.codigo); if (!pf || !pf.nombre) sinFicha++; });
+    var t = S.tot || [], u = 0, prod = 0, sinFicha = 0;
+    t.forEach(function (r) { u += r.cantidad; if (r.cantidad !== 0) prod++; var pf = buscar(r.codigo); if (!pf || !pf.nombre) sinFicha++; });
+    var info = S.totInfo === 'sin' || S.totInfo === 'prod' ? S.totInfo : null;
     var q = ($('tot-q') && $('tot-q').value || '').trim().toLowerCase();
-    var filas = t.filter(function (r) { var p = buscar(r.codigo); return !q || r.codigo.toLowerCase().indexOf(q) >= 0 || (p && p.nombre.toLowerCase().indexOf(q) >= 0); })
-      .sort(function (a, b) { return new Date(b.ultima) - new Date(a.ultima); });
+    var filas = t.filter(function (r) {
+      var p = buscar(r.codigo);
+      if (info === 'sin' && p && p.nombre) return false;
+      return !q || r.codigo.toLowerCase().indexOf(q) >= 0 || (p && p.nombre.toLowerCase().indexOf(q) >= 0);
+    }).sort(function (a, b) { return new Date(b.ultima) - new Date(a.ultima); });
     var enfoque = document.activeElement && document.activeElement.id === 'tot-q';
     var busca = $('tot-q') || h('input', { type: 'search', id: 'tot-q', placeholder: 'Buscar producto', 'aria-label': 'Buscar', oninput: pintarListaTot });
+    function tarjeta(clave, icono, numero, texto) {
+      return h('button', { type: 'button', class: 'stat tocable' + (info === clave ? ' on' : ''), id: 'stat-' + clave, 'aria-pressed': info === clave ? 'true' : 'false', 'aria-controls': 'info-tot',
+        onclick: function () { S.totInfo = info === clave ? null : clave; S.totEditar = null; pintarListaTot(); } },
+        h('i', { class: 'ico ' + icono, 'aria-hidden': 'true' }), h('b', { text: fmt(numero) }), h('span', { text: texto }));
+    }
+    function panel() {
+      if (!info) return null;
+      var que, hacer;
+      if (info === 'prod') {
+        que = prod === 1 ? 'Es 1 producto diferente de los que ya contaste. Si cuentas 3 unidades del mismo, sigue siendo 1 producto.' : 'Son los productos diferentes que ya contaste. Si cuentas 3 unidades del mismo, cuenta como 1 solo.';
+        hacer = 'Mira la lista de abajo: cada producto muestra cuántas unidades lleva.';
+      } else if (sinFicha) {
+        que = sinFicha === 1 ? 'Es 1 producto que ya contaste, pero todavía no tiene nombre. Solo se ve su código.' : 'Son ' + fmt(sinFicha) + ' productos que ya contaste, pero todavía no tienen nombre. Solo se ve su código.';
+        hacer = sinFicha === 1 ? 'Tócalo en la lista de abajo, escríbele el nombre y pulsa Guardar.' : 'Toca cada uno en la lista de abajo, escríbele el nombre y pulsa Guardar.';
+      } else {
+        que = 'Todos los productos que has contado ya tienen nombre.'; hacer = 'No tienes que hacer nada.';
+      }
+      return h('div', { class: 'info-t', id: 'info-tot' }, h('p', {}, h('b', { text: 'Qué es: ' }), que), h('p', {}, h('b', { text: 'Qué hacer: ' }), hacer));
+    }
+    function guardarNombre(r, p) {
+      var campo = $('nombre-nuevo'), val = campo ? campo.value.trim() : '';
+      if (!val) { aviso('Escribe el nombre del producto.'); if (campo) campo.focus(); return; }
+      var btn = $('b-guardar-nombre'); if (btn) btn.disabled = true;
+      N.nombrarProducto(S.empresa.id, r.codigo, val, p && p.id).then(function (fila) {
+        var viejo = S.catId[fila.id] || S.cat[fila.codigo];
+        if (viejo) { viejo.nombre = fila.nombre; } else { S.cat[fila.codigo] = fila; S.catId[fila.id] = fila; S.nCat++; }
+        S.totEditar = null; S.totNombre = ''; aviso('Listo. Nombre guardado.'); pintarListaTot();
+      }).catch(function (e) { if (btn) btn.disabled = false; aviso(msgError(e)); });
+    }
+    function filaTotal(r) {
+      var p = buscar(r.codigo), sin = !(p && p.nombre);
+      if (sin && S.totEditar === r.codigo) {
+        return h('li', { class: 'editando' }, h('div', { class: 'tx' }, h('b', { text: 'Producto sin nombre' }), h('small', { text: r.codigo }), h('em', { text: 'Cantidad contada: ' + fmt(r.cantidad) })),
+          h('form', { class: 'acc', onsubmit: function (ev) { ev.preventDefault(); guardarNombre(r, p); } },
+            h('input', { type: 'text', id: 'nombre-nuevo', autocomplete: 'off', placeholder: 'Escribe el nombre', 'aria-label': 'Nombre del producto', value: S.totNombre || '', oninput: function (e) { S.totNombre = e.target.value; } }),
+            h('button', { class: 'btn btn-p btn-c', id: 'b-guardar-nombre', type: 'submit', text: 'Guardar' }),
+            h('button', { class: 'btn btn-s btn-c', type: 'button', text: 'Cancelar', onclick: function () { S.totEditar = null; pintarListaTot(); } })));
+      }
+      var abrir = function () { S.totEditar = r.codigo; S.totNombre = ''; pintarListaTot(); var c = $('nombre-nuevo'); if (c) c.focus(); };
+      return h('li', sin ? { class: 'sin', role: 'button', tabindex: '0', 'aria-label': 'Ponerle nombre al producto ' + r.codigo, onclick: abrir, onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } } } : {},
+        h('div', { class: 'tx' }, h('b', { text: sin ? 'Producto sin nombre' : p.nombre }), h('small', { text: r.codigo }), sin ? h('em', { text: 'Toca para ponerle nombre' }) : null),
+        h('span', { class: 'q', text: fmt(r.cantidad) }));
+    }
     c.replaceChildren.apply(c, [
       S.totError ? h('div', { class: 'aviso mal', text: S.totError }) : null,
       h('div', { class: 'card hero-t' }, h('h3', { text: cn.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades en total' + (cn.estado === 'cerrado' ? ' · conteo cerrado' : cn.estado === 'pausado' ? ' · conteo en pausa' : '') }),
-        h('div', { class: 'stats' },
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-oro', 'aria-hidden': 'true' }), h('b', { text: fmt(prod) }), h('span', { text: prod === 1 ? 'producto distinto' : 'productos distintos' })),
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-av', 'aria-hidden': 'true' }), h('b', { text: fmt(sinFicha) }), h('span', { text: 'sin nombre' }))),
-        sinFicha ? h('p', { class: 'nota-t', id: 'nota-sin-nombre', text: (sinFicha === 1 ? '1 producto todavía no tiene nombre, por eso sale solo con su código.' : fmt(sinFicha) + ' productos todavía no tienen nombre, por eso salen solo con su código.') + ' Para ponerles nombre, sube un Excel con ellos en 1 · Preparar conteo.' }) : null),
+        h('div', { class: 'stats' }, tarjeta('prod', 'ico-oro', prod, prod === 1 ? 'producto distinto' : 'productos distintos'), tarjeta('sin', 'ico-av', sinFicha, 'sin nombre')),
+        panel()),
       h('div', { style: 'margin-bottom:10px' }, busca),
       h('div', { class: 'fila', style: 'margin-bottom:12px' },
         h('button', { class: 'btn btn-s crece', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s crece', id: 'b-excel', text: 'Descargar Excel', onclick: descargarExcel })),
-      h('ul', { class: 'lista' }, filas.slice(0, 150).map(function (r) {
-        var p = buscar(r.codigo);
-        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: p && p.nombre ? p.nombre : 'Producto sin nombre' }), h('small', { text: r.codigo })), h('span', { class: 'q', text: fmt(r.cantidad) }));
-      })),
+      info === 'sin' && sinFicha ? h('p', { class: 'mut', style: 'margin:0 0 8px', text: 'Mostrando solo los productos sin nombre.' }) : null,
+      h('ul', { class: 'lista' }, filas.slice(0, 150).map(filaTotal)),
       filas.length > 150 ? h('p', { class: 'mut', text: 'Mostrando 150 de ' + fmt(filas.length) + '. Usa la búsqueda.' }) : null,
       !t.length ? h('p', { class: 'mut', text: 'Todavía no se ha contado nada.' }) : null
     ].filter(Boolean));
+    if (S.totEditar) { var cn2 = $('nombre-nuevo'); if (cn2) { cn2.focus(); try { cn2.scrollIntoView({ block: 'center' }); } catch (e) { } } }
     if (enfoque) { var b = $('tot-q'); b.focus(); try { b.setSelectionRange(b.value.length, b.value.length); } catch (e) { } }
   }
   /* Excel de verdad (.xlsx): se arma aquí mismo, sin servidor. El código va como texto para no perder ceros. */
