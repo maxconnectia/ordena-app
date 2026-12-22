@@ -68,7 +68,20 @@
 
   /* ---------- conteo, zonas, equipo ---------- */
   async function conteoAbierto(sedeId) {
-    return chk(await init().from('conteos').select('id,nombre,estado,abierto').eq('sede_id', sedeId).eq('estado', 'abierto').order('abierto', { ascending: false }).limit(1))[0] || null;
+    return chk(await init().from('conteos').select('id,nombre,estado,abierto').eq('sede_id', sedeId).in('estado', ['abierto', 'pausado']).order('abierto', { ascending: false }).limit(1))[0] || null;
+  }
+  async function ultimoCerrado(sedeId) {
+    return chk(await init().from('conteos').select('id,nombre,estado,abierto,cerrado').eq('sede_id', sedeId).eq('estado', 'cerrado').order('cerrado', { ascending: false }).limit(1))[0] || null;
+  }
+  async function pausarConteo(id) { chk(await init().from('conteos').update({ estado: 'pausado' }).eq('id', id)); }
+  async function reanudarConteo(id) { chk(await init().from('conteos').update({ estado: 'abierto' }).eq('id', id)); }
+  /* Personas distintas que contaron desde "desde". Si el servidor aún no tiene la función, se calcula con las últimas lecturas. */
+  async function personasContando(conteoId, desde) {
+    var r = await init().rpc('personas_contando', { p_conteo: conteoId, p_desde: desde });
+    if (!r.error && r.data != null) return Number(r.data);
+    var l = chk(await init().from('lecturas').select('user_id').eq('conteo_id', conteoId).gte('creado', desde).order('creado', { ascending: false }).limit(1000)), u = {};
+    l.forEach(function (x) { u[x.user_id] = 1; });
+    return Object.keys(u).length;
   }
   async function abrirConteo(emp, sede, nombre) {
     return chk(await init().from('conteos').insert({ empresa_id: emp, sede_id: sede, nombre: nombre }).select('id,nombre,estado,abierto').single());
@@ -233,7 +246,7 @@
     conteoAbierto: conteoAbierto, abrirConteo: abrirConteo, cerrarConteo: cerrarConteo,
     zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
     jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
-    consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo, reservarCodigo: reservarCodigo, subirFoto: subirFoto, urlFoto: urlFoto,
+    ultimoCerrado: ultimoCerrado, pausarConteo: pausarConteo, reanudarConteo: reanudarConteo, personasContando: personasContando, consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo, reservarCodigo: reservarCodigo, subirFoto: subirFoto, urlFoto: urlFoto,
     catalogo: catalogo, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
     abrirCola: abrirCola, encolar: encolar, quitarDeCola: quitarDeCola, pendientes: pendientes, enviar: enviar,
     estado: estado, alCambiar: function (f) { oyentes.push(f); }, reintentarMalas: reintentarMalas, listaMalas: listaMalas,

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.3';
+  var VERSION = '0.4';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -85,6 +85,10 @@
       h('div', { class: 'sep', text: 'o' }),
       h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Soy administrador', onclick: pantallaAdmin })
     );
+    try {
+      var q = new URLSearchParams(location.search).get('c');
+      if (q) { cod.value = q.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); history.replaceState(null, '', location.pathname); }
+    } catch (e) { }
     setTimeout(function () { cod.focus(); }, 50);
   }
 
@@ -275,19 +279,32 @@
     var cuerpo = $('cuerpo-contar'); if (cuerpo) cuerpo.hidden = !!txt;
     if (txt) L.detener();
   }
-  async function abrirConteoYa(btn) {
-    btn.disabled = true;
-    try { S.conteo = await N.abrirConteo(S.empresa.id, S.sede.id, 'Conteo ' + hoyTxt()); S.propios = {}; pintarTu(); pintarEstadoConteo(); aviso('Conteo abierto. Ya puedes contar.'); }
-    catch (e) { btn.disabled = false; aviso(msgError(e)); }
+  /* Iniciar conteo: crea el conteo de hoy, o lo retoma si estaba en pausa */
+  async function iniciarConteoYa(btn, nombre) {
+    if (btn) btn.disabled = true;
+    try {
+      if (S.conteo && S.conteo.estado === 'pausado') { await N.reanudarConteo(S.conteo.id); S.conteo.estado = 'abierto'; }
+      else { S.conteo = await N.abrirConteo(S.empresa.id, S.sede.id, nombre || ('Conteo ' + hoyTxt())); S.propios = {}; }
+      pintarTu(); pintarEstadoConteo(); if ($('p-equipo') && !$('p-equipo').hidden) pintarEquipo(); aviso('Conteo iniciado. Ya puedes contar.');
+    } catch (e) { if (btn) btn.disabled = false; aviso(msgError(e)); }
   }
+  function enPausa() { return !!(S.conteo && S.conteo.estado === 'pausado'); }
+  function contando() { return !!(S.conteo && S.conteo.estado !== 'pausado'); }
   function pintarEstadoConteo(err) {
     if (!$('bloqueo')) return;
     if (err) { bloqueo('No se pudo consultar el conteo: ' + err); return; }
     if (!S.conteo) {
       if (S.admin) {
-        var ab = h('button', { class: 'btn btn-p btn-w', type: 'button', text: 'Abrir conteo', onclick: function () { abrirConteoYa(ab); } });
-        bloqueo('Todavía no has abierto el conteo. Ábrelo para empezar a contar.', false, ab);
-      } else bloqueo('Todavía no hay un conteo abierto. Espera a que el administrador lo abra.');
+        var ab = h('button', { class: 'btn btn-p btn-w', type: 'button', text: 'Iniciar conteo', onclick: function () { iniciarConteoYa(ab); } });
+        bloqueo('Todavía no has iniciado el conteo. Pulsa Iniciar conteo para empezar a contar.', false, ab);
+      } else bloqueo('Todavía no han iniciado el conteo. Espera a que el administrador lo inicie.');
+      return;
+    }
+    if (enPausa()) {
+      if (S.admin) {
+        var re = h('button', { class: 'btn btn-p btn-w', type: 'button', text: 'Iniciar conteo', onclick: function () { iniciarConteoYa(re); } });
+        bloqueo('La jornada está finalizada (conteo en pausa). Pulsa Iniciar conteo para seguir donde quedaste.', false, re);
+      } else bloqueo('La jornada de hoy terminó. Cuando el administrador inicie el conteo, podrás seguir.');
       return;
     }
     if (S.ctx && S.ctx.acceso === false) return;
@@ -338,7 +355,7 @@
     }));
   }
   function sumar(raw, cant, manual, nuevoCodigo) {
-    if (!S.conteo) { aviso('No hay un conteo abierto.'); return false; }
+    if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); return false; }
     var cod = norm(raw); if (!cod) return false;
     var p = buscar(raw);
     var fila = { id: N.uuid(), empresa_id: S.empresa.id, conteo_id: S.conteo.id, zona_id: S.zonaId || null, producto_id: p ? p.id : null,
@@ -410,7 +427,7 @@
   }
   /* Producto sin etiqueta: Ordena le asigna el siguiente código de la numeración */
   async function sinCodigo() {
-    if (!S.conteo) { aviso('No hay un conteo abierto.'); return; }
+    if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); return; }
     if (!confirm('¿Este producto no tiene código de barras ni QR?\n\nOrdena le dará un código nuevo para poder contarlo.')) return;
     preparaAudio();
     try {
@@ -482,28 +499,40 @@
   }
   function hoyTxt() { return new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }); }
   function tarjetaConteo() {
-    if (S.conteo) {
-      return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo abierto' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
-        h('p', { class: 'mut', text: 'Desde ' + new Date(S.conteo.abierto).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) }),
-        h('button', { class: 'btn btn-d', text: 'Cerrar conteo', onclick: async function () {
-          if (!confirm('¿Cerrar el conteo "' + S.conteo.nombre + '"?\n\nDespués de cerrarlo nadie podrá sumar más lecturas.')) return;
-          try { await N.cerrarConteo(S.conteo.id); S.conteo = null; S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo cerrado.'); } catch (e) { aviso(msgError(e)); }
-        } }));
+    var fecha = S.conteo ? new Date(S.conteo.abierto).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    var cerrar = h('button', { class: 'btn btn-d', type: 'button', text: 'Cerrar conteo', onclick: async function () {
+      if (!confirm('¿Cerrar por completo el conteo "' + S.conteo.nombre + '"?\n\nDespués nadie podrá seguir contando en él. Podrás ver los totales.')) return;
+      try { var c = S.conteo; await N.cerrarConteo(c.id); c.estado = 'cerrado'; S.ultimoCerrado = c; S.conteo = null; S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo cerrado.'); } catch (e) { aviso(msgError(e)); }
+    } });
+    if (S.conteo && !enPausa()) {
+      return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo en curso' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
+        h('p', { class: 'mut', text: 'Iniciado el ' + fecha }),
+        h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Finalizar jornada', onclick: async function () {
+          if (!confirm('¿Finalizar la jornada de hoy?\n\nNadie podrá contar hasta que pulses Iniciar conteo otra vez. Todo lo contado se conserva.')) return;
+          try { await N.pausarConteo(S.conteo.id); S.conteo.estado = 'pausado'; pintarEstadoConteo(); pintarEquipo(); aviso('Jornada finalizada. El conteo quedó en pausa.'); } catch (e) { aviso(msgError(e)); }
+        } }),
+        h('p', { class: 'mut', style: 'margin:4px 0 10px;font-size:13px', text: 'Finalizar jornada: pausa el conteo por hoy. Mañana pulsas Iniciar conteo y sigues donde quedaste.' }),
+        cerrar,
+        h('p', { class: 'mut', style: 'margin:4px 0 0;font-size:13px', text: 'Cerrar conteo: lo termina por completo.' }));
+    }
+    if (enPausa()) {
+      var re = h('button', { class: 'btn btn-p btn-w', type: 'button', text: 'Iniciar conteo', onclick: function () { iniciarConteoYa(re); } });
+      return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo en pausa' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
+        h('p', { class: 'mut', text: 'La jornada está finalizada. Todo lo contado se conserva.' }),
+        re, h('p', { class: 'mut', style: 'margin:4px 0 10px;font-size:13px', text: 'Iniciar conteo: sigues donde quedaste.' }),
+        cerrar, h('p', { class: 'mut', style: 'margin:4px 0 0;font-size:13px', text: 'Cerrar conteo: lo termina por completo.' }));
     }
     var nom = h('input', { type: 'text', maxlength: '80', value: 'Conteo ' + hoyTxt(), 'aria-label': 'Nombre del conteo' });
-    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo' }), h('p', { class: 'mut', text: 'Todavía no has abierto el conteo. Ponle un nombre y ábrelo.' }), nom,
-      h('button', { class: 'btn btn-p', text: 'Abrir conteo', onclick: async function () {
-        if (!nom.value.trim()) return;
-        try { S.conteo = await N.abrirConteo(S.empresa.id, S.sede.id, nom.value.trim()); S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo abierto.'); } catch (e) { aviso(msgError(e)); }
-      } }));
+    var ini = h('button', { class: 'btn btn-p btn-w', type: 'button', text: 'Iniciar conteo', onclick: function () { if (!nom.value.trim()) return; iniciarConteoYa(ini, nom.value.trim()); } });
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo' }), h('p', { class: 'mut', text: 'Todavía no has iniciado el conteo. Ponle un nombre y pulsa Iniciar conteo.' }), nom, ini);
   }
 
   function tarjetaCatalogo() {
     var arch = h('input', { type: 'file', id: 'f-cat', accept: '.xlsx,.csv,.txt', hidden: true, onchange: elegirArchivoCat });
     return h('div', { class: 'card', id: 'card-cat' }, h('h3', { class: 'ic ic-catalogo', text: 'Catálogo de productos' }),
-      h('p', { class: 'mut', text: S.nCat ? fmt(S.nCat) + ' productos cargados.' : 'Aún no hay productos cargados.' }),
-      h('p', { class: 'mut', text: 'Sube el Excel de Siigo (con código y nombre). Los que ya existen se actualizan y no se borra nada.' }),
-      h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s', type: 'button', text: 'Elegir Excel o CSV', onclick: function () { arch.click(); } }));
+      h('p', { class: 'mut', text: S.nCat ? 'Tienes ' + fmt(S.nCat) + ' productos en el catálogo. Si tienes un Excel con más productos, súbelo. No se borra nada.' : 'En este momento no hay productos cargados. Si tienes un Excel con productos ya creados para el catálogo, súbelo.' }),
+      h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Subir Excel', onclick: function () { arch.click(); } }),
+      h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Ejemplo: una columna con el código y otra con el nombre de cada producto.' }));
   }
   async function elegirArchivoCat(ev) {
     var f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
@@ -530,23 +559,51 @@
       prev.replaceChildren(h('div', { class: 'card', style: 'background:var(--soft);margin:8px 0 0' }, info, h('ul', { class: 'lista' }, muestra), go, cancelar));
     } catch (e) { prev.replaceChildren(h('div', { class: 'aviso mal', text: (e && e.message) || 'No pude leer el archivo.' })); }
   }
-  function mensajeWhats(cod) { return 'Entra a Ordena: ' + location.origin + location.pathname + '  y escribe el código ' + cod; }
+  /* El enlace lleva el código, así la persona entra con un solo toque */
+  function enlaceCon(cod) { return location.origin + location.pathname + '?c=' + encodeURIComponent(cod); }
+  function mensajeWhats(cod, nombre) { return 'Hola' + (nombre ? ' ' + nombre : '') + ', entra a Ordena para contar: ' + enlaceCon(cod) + '\nTu código es ' + cod; }
+  function copiarCodigo(cod) {
+    var ok = function () { aviso('Código copiado.'); }, no = function () { aviso('Copia el código a mano.'); };
+    try { navigator.clipboard.writeText(cod).then(ok, no); } catch (e) { no(); }
+  }
+  function compartirEnlace(cod, nombre) {
+    var url = 'https://wa.me/?text=' + encodeURIComponent(mensajeWhats(cod, nombre));
+    return h('a', { class: 'btn btn-p crece', target: '_blank', rel: 'noopener', href: url, text: 'Compartir enlace' });
+  }
+  function resumenPersonas() {
+    var el = h('p', { class: 'cuentan', id: 'cuentan-hoy' });
+    var cods = (S.jornadas || []).length;
+    var texto = function (n) {
+      var base = n === 0 ? 'Nadie ha contado todavía hoy' : n === 1 ? '1 persona contando hoy' : n + ' personas contando hoy';
+      return base + (cods ? ' · ' + cods + (cods === 1 ? ' código creado' : ' códigos creados') : '');
+    };
+    el.textContent = S.conteo ? 'Calculando…' : (cods ? cods + (cods === 1 ? ' código creado' : ' códigos creados') + '. Al iniciar el conteo verás cuántas personas cuentan.' : 'Aún no hay personas. Crea un código por cada una.');
+    if (S.conteo) {
+      var d = new Date(); d.setHours(0, 0, 0, 0);
+      N.personasContando(S.conteo.id, d.toISOString()).then(function (n) { var x = $('cuentan-hoy'); if (x) x.textContent = texto(n); }).catch(function () { var x = $('cuentan-hoy'); if (x) x.textContent = cods + (cods === 1 ? ' código creado' : ' códigos creados'); });
+    }
+    return el;
+  }
   function tarjetaJornadas() {
     var nom = h('input', { type: 'text', maxlength: '60', placeholder: 'Nombre de la persona', 'aria-label': 'Nombre de la persona' });
-    var hrs = h('select', { 'aria-label': 'Duración' }, h('option', { value: '8', text: '8 horas' }), h('option', { value: '14', selected: true, text: '14 horas' }), h('option', { value: '24', text: '24 horas' }));
     var nuevo = S.ultimoCodigo ? h('div', { class: 'card', style: 'background:var(--soft)' },
-      h('p', { class: 'mut', text: 'Código para ' + S.ultimoCodigo.nombre }), h('div', { class: 'codigo-grande', id: 'cod-nuevo', text: S.ultimoCodigo.codigo }),
-      h('div', { class: 'fila' }, h('a', { class: 'btn btn-p crece', target: '_blank', rel: 'noopener', href: 'https://wa.me/?text=' + encodeURIComponent(mensajeWhats(S.ultimoCodigo.codigo)), text: 'Enviar por WhatsApp' }),
-        h('button', { class: 'btn btn-s', type: 'button', text: 'Copiar', onclick: function () { try { navigator.clipboard.writeText(S.ultimoCodigo.codigo); aviso('Código copiado.'); } catch (e) { aviso('Copia el código a mano.'); } } }))) : null;
+      h('p', { class: 'mut', style: 'margin:0 0 6px' }, 'Código para ', h('b', { text: S.ultimoCodigo.nombre })),
+      h('div', { class: 'codigo-grande', id: 'cod-nuevo', text: S.ultimoCodigo.codigo }),
+      h('div', { class: 'fila', style: 'margin-top:10px' },
+        h('button', { class: 'btn btn-s', type: 'button', text: 'Copiar código', onclick: function () { copiarCodigo(S.ultimoCodigo.codigo); } }),
+        compartirEnlace(S.ultimoCodigo.codigo, S.ultimoCodigo.nombre))) : null;
     var lista = h('ul', { class: 'lista' }, (S.jornadas || []).map(function (j) {
-      return h('li', {}, h('div', { class: 'tx' }, h('b', { text: j.nombre_persona }), h('small', { text: j.codigo + ' · vence ' + hora(j.vence) })),
-        h('button', { class: 'btn btn-d btn-c', text: 'Cerrar', onclick: async function () { if (!confirm('¿Cerrar el código de ' + j.nombre_persona + '?')) return; try { await N.cerrarJornada(j.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } }));
+      return h('li', { class: 'persona' }, h('div', { class: 'tx' }, h('b', { text: j.nombre_persona }), h('small', { text: j.codigo })),
+        h('div', { class: 'acc' },
+          h('button', { class: 'btn btn-s btn-c', type: 'button', text: 'Copiar', 'aria-label': 'Copiar código de ' + j.nombre_persona, onclick: function () { copiarCodigo(j.codigo); } }),
+          h('a', { class: 'btn btn-s btn-c', target: '_blank', rel: 'noopener', href: 'https://wa.me/?text=' + encodeURIComponent(mensajeWhats(j.codigo, j.nombre_persona)), 'aria-label': 'Compartir enlace con ' + j.nombre_persona, text: 'Compartir' }),
+          h('button', { class: 'btn btn-d btn-c', type: 'button', text: 'Quitar', 'aria-label': 'Quitar a ' + j.nombre_persona, onclick: async function () { if (!confirm('¿Quitar el código de ' + j.nombre_persona + '?\n\nYa no podrá entrar con él.')) return; try { await N.cerrarJornada(j.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } })));
     }));
-    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-equipo', text: 'Personas que cuentan' }), h('p', { class: 'mut', text: 'Crea un código por persona. Con él entra desde su celular, sin contraseña.' }),
-      nom, hrs, h('button', { class: 'btn btn-p', text: 'Crear código', onclick: async function () {
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-equipo', text: 'Personas que cuentan' }), h('p', { class: 'mut', text: 'Crea un código por cada persona que va a contar.' }),
+      nom, h('button', { class: 'btn btn-p', text: 'Crear código', onclick: async function () {
         if (!nom.value.trim()) { aviso('Escribe el nombre de la persona.'); return; }
-        try { var c = await N.crearJornada(S.empresa.id, S.sede.id, nom.value.trim(), Number(hrs.value)); S.ultimoCodigo = { codigo: c, nombre: nom.value.trim() }; pintarEquipo(); } catch (e) { aviso(msgError(e)); }
-      } }), nuevo, (S.jornadas || []).length ? h('h3', { text: 'Códigos activos', style: 'margin-top:6px' }) : null, (S.jornadas || []).length ? lista : null);
+        try { var c = await N.crearJornada(S.empresa.id, S.sede.id, nom.value.trim(), 720); S.ultimoCodigo = { codigo: c, nombre: nom.value.trim() }; pintarEquipo(); } catch (e) { aviso(msgError(e)); }
+      } }), nuevo, (S.jornadas || []).length ? h('h3', { text: 'Códigos creados', style: 'margin-top:6px' }) : null, (S.jornadas || []).length ? lista : null, resumenPersonas());
   }
   function tarjetaZonas() {
     var nom = h('input', { type: 'text', maxlength: '60', placeholder: 'Ej: Vitrina 1, Bodega, Mostrador', 'aria-label': 'Nueva zona' });
@@ -575,8 +632,11 @@
   /* ---------- TOTALES en vivo ---------- */
   async function cargarTotales() {
     if (!S.conteo) { try { S.conteo = await N.conteoAbierto(S.sede.id); } catch (e) { } }
-    if (!S.conteo) { S.tot = []; pintarTotales(); return; }
-    try { S.tot = await N.totales(S.conteo.id); S.totError = null; } catch (e) { S.totError = msgError(e); }
+    var cn = S.conteo;
+    if (!cn) { try { cn = S.ultimoCerrado || (S.ultimoCerrado = await N.ultimoCerrado(S.sede.id)); } catch (e) { } }
+    S.totConteo = cn || null;
+    if (!cn) { S.tot = []; pintarListaTot(); return; }
+    try { S.tot = await N.totales(cn.id); S.totError = null; } catch (e) { S.totError = msgError(e); }
     pintarListaTot();
   }
   function pintarTotales() {
@@ -586,7 +646,8 @@
   }
   function pintarListaTot() {
     var c = $('tot-cuerpo'); if (!c) return;
-    if (!S.conteo) { c.replaceChildren(h('div', { class: 'aviso', text: 'No hay un conteo abierto.' })); return; }
+    var cn = S.totConteo;
+    if (!cn) { c.replaceChildren(h('div', { class: 'aviso', text: 'Todavía no hay un conteo. Inicia uno en 1 · Preparar conteo.' })); return; }
     var t = S.tot || [], u = 0, prod = 0, sinFicha = 0, lect = 0;
     t.forEach(function (r) { u += r.cantidad; lect += r.lecturas; if (r.cantidad !== 0) prod++; if (!buscar(r.codigo)) sinFicha++; });
     var q = ($('tot-q') && $('tot-q').value || '').trim().toLowerCase();
@@ -596,7 +657,7 @@
     var busca = $('tot-q') || h('input', { type: 'search', id: 'tot-q', placeholder: 'Buscar producto', 'aria-label': 'Buscar', oninput: pintarListaTot });
     c.replaceChildren.apply(c, [
       S.totError ? h('div', { class: 'aviso mal', text: S.totError }) : null,
-      h('div', { class: 'card hero-t' }, h('h3', { text: S.conteo.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades contadas' }),
+      h('div', { class: 'card hero-t' }, h('h3', { text: cn.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades contadas' + (cn.estado === 'cerrado' ? ' · conteo cerrado' : cn.estado === 'pausado' ? ' · conteo en pausa' : '') }),
         h('div', { class: 'stats' },
           h('div', { class: 'stat' }, h('i', { class: 'ico ico-oro', 'aria-hidden': 'true' }), h('b', { text: fmt(prod) }), h('span', { text: 'productos' })),
           h('div', { class: 'stat' }, h('i', { class: 'ico ico-ok', 'aria-hidden': 'true' }), h('b', { text: fmt(lect) }), h('span', { text: 'lecturas' })),
@@ -617,7 +678,7 @@
   function descargarCSV() {
     var filas = [['codigo', 'nombre', 'cantidad', 'lecturas']].concat((S.tot || []).map(function (r) { var p = buscar(r.codigo); return [r.codigo, p ? p.nombre : '', r.cantidad, r.lecturas]; }));
     var csv = '\ufeff' + filas.map(function (f) { return f.map(comillas).join(','); }).join('\r\n');
-    var a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: 'conteo-' + (S.conteo ? S.conteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.csv' });
+    var a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: 'conteo-' + (S.totConteo ? S.totConteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.csv' });
     document.body.append(a); a.click(); a.remove();
   }
 
