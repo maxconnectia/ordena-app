@@ -566,9 +566,9 @@
       h('h3', { text: 'Estás en una demo' }),
       h('p', { class: 'mut', text: 'Es una tienda de prueba. Haz estos 3 pasos:' }),
       h('ol', { class: 'pasos-demo' },
-        h('li', {}, h('span', {}, h('b', { text: 'Crea un código. ' }), 'Abajo, en «Personas que cuentan». Luego compártelo por WhatsApp.')),
-        h('li', {}, h('span', {}, h('b', { text: 'Cuenta. ' }), 'Toca «2 Iniciar conteo» y escanea un código de barras, o toca un producto de práctica.')),
-        h('li', {}, h('span', {}, h('b', { text: 'Mira los totales. ' }), 'Toca «3 Ver totales».'))));
+        h('li', {}, h('span', {}, 'En ', h('b', { text: '«Personas que cuentan»' }), ', crea un código y compártelo por WhatsApp a quienes van a contar.')),
+        h('li', {}, h('span', {}, 'Toca ', h('b', { text: '«Iniciar conteo»' }), ' para escanear códigos de barras e ingresar productos.')),
+        h('li', {}, h('span', {}, 'Mira cómo va el conteo tocando ', h('b', { text: '«Ver totales»' }), '.'))));
   }
   function hoyTxt() { return new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }); }
   function tarjetaConteo() {
