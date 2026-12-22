@@ -57,7 +57,7 @@ grant execute on function public.personas_contando(uuid, timestamptz) to authent
 
 alter table public.empresas add column if not exists es_demo boolean not null default false;
 
-create or replace function public.crear_demo(p_nombre text default 'Mi tienda') returns uuid
+create or replace function public.crear_demo(p_nombre text default 'Mi negocio') returns uuid
 language plpgsql security definer set search_path = public as $$
 declare v_emp uuid; v_sede uuid; v_nom text;
 begin
@@ -73,28 +73,28 @@ begin
    order by e.creado desc limit 1;
   if v_emp is not null then return v_emp; end if;
   v_nom := left(trim(regexp_replace(coalesce(p_nombre, ''), '[[:cntrl:]]', '', 'g')), 50);
-  if length(v_nom) < 2 then v_nom := 'Mi tienda'; end if;
+  if length(v_nom) < 2 then v_nom := 'Mi negocio'; end if;
   v_nom := v_nom || U&' \00b7 demo';
   insert into public.empresas (nombre, es_demo) values (v_nom, true) returning id into v_emp;
   insert into public.sedes (empresa_id, nombre) values (v_emp, 'Principal') returning id into v_sede;
   insert into public.miembros (user_id, empresa_id, rol) values (auth.uid(), v_emp, 'dueno');
   insert into public.consecutivos (empresa_id, siguiente) values (v_emp, 5000001);
   insert into public.zonas (empresa_id, sede_id, nombre) values
-    (v_emp, v_sede, 'Vitrina'), (v_emp, v_sede, 'Bodega'), (v_emp, v_sede, 'Mostrador');
+    (v_emp, v_sede, 'Bodega'), (v_emp, v_sede, 'Mostrador'), (v_emp, v_sede, 'Pasillo 1');
   insert into public.conteos (empresa_id, sede_id, nombre) values (v_emp, v_sede, 'Conteo de prueba');
   insert into public.productos (empresa_id, codigo, nombre, precio, origen) values
     (v_emp, '700101', U&'Camiseta b\00e1sica blanca M', 29900, 'excel'),
-    (v_emp, '700102', U&'Camiseta b\00e1sica negra L', 29900, 'excel'),
-    (v_emp, '700103', U&'Jean cl\00e1sico azul talla 30', 89900, 'excel'),
-    (v_emp, '700104', U&'Jean cl\00e1sico azul talla 32', 89900, 'excel'),
-    (v_emp, '700105', 'Vestido floral manga corta S', 79900, 'excel'),
-    (v_emp, '700106', 'Blusa de lino beige M', 59900, 'excel'),
-    (v_emp, '700107', 'Chaqueta de jean L', 119900, 'excel'),
-    (v_emp, '700108', 'Buso con capucha gris M', 69900, 'excel'),
-    (v_emp, '700109', 'Short deportivo negro M', 39900, 'excel'),
-    (v_emp, '700110', 'Falda plisada vinotinto S', 54900, 'excel'),
-    (v_emp, '700111', U&'Cintur\00f3n de cuero caf\00e9', 34900, 'excel'),
-    (v_emp, '700112', 'Bolso cruzado negro', 64900, 'excel');
+    (v_emp, '700102', 'Arroz blanco 1 kg', 5900, 'excel'),
+    (v_emp, '700103', 'Leche entera 1 L', 4800, 'excel'),
+    (v_emp, '700104', 'Cuaderno cuadriculado 100 hojas', 7500, 'excel'),
+    (v_emp, '700105', U&'Jean cl\00e1sico azul talla 32', 89900, 'excel'),
+    (v_emp, '700106', 'Aceite de girasol 1 L', 15900, 'excel'),
+    (v_emp, '700107', U&'Jab\00f3n de ba\00f1o x3', 9900, 'excel'),
+    (v_emp, '700108', U&'Bol\00edgrafo azul x12', 11900, 'excel'),
+    (v_emp, '700109', 'Zapatillas deportivas negras', 119900, 'excel'),
+    (v_emp, '700110', 'Detergente en polvo 1 kg', 14900, 'excel'),
+    (v_emp, '700111', 'Gaseosa cola 1.5 L', 5500, 'excel'),
+    (v_emp, '700112', U&'Aud\00edfonos con cable', 19900, 'excel');
   return v_emp;
 end $$;
 grant execute on function public.crear_demo(text) to authenticated;

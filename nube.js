@@ -69,7 +69,7 @@
     var c = init(), s = await sesion();
     if (s && !s.user.is_anonymous) throw new Error('Ya tienes una sesión abierta. Sal primero para probar la demo.');
     if (!s) chk(await c.auth.signInAnonymously());
-    return chk(await c.rpc('crear_demo', { p_nombre: nombre || 'Mi tienda' }));
+    return chk(await c.rpc('crear_demo', { p_nombre: nombre || 'Mi negocio' }));
   }
   async function crearEmpresa(nombre, sede) { return chk(await init().rpc('crear_empresa', { p_nombre: nombre, p_sede: sede || 'Principal' })); }
 

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.10';
+  var VERSION = '0.11';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -114,7 +114,7 @@
 
   /* ---------- demo: entrar sin correo ni contraseña (enlace con ?demo=Nombre de la tienda) ---------- */
   function demoParam() {
-    try { var q = new URLSearchParams(location.search); return q.has('demo') ? String(q.get('demo') || '') : null; } catch (e) { return null; }
+    try { var q = new URLSearchParams(location.search); return q.has('demo') ? (/^(1|si|sí|true|ok)$/i.test(String(q.get('demo') || '')) ? '' : String(q.get('demo') || '')) : null; } catch (e) { return null; }
   }
   function pantallaDemo(nombre) {
     var nom = String(nombre || '').replace(/\s+/g, ' ').trim().slice(0, 50);
@@ -127,14 +127,14 @@
     });
     pintar(
       h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.svg', alt: 'Ordena, tu inventario' }),
-        h('p', { class: 'frase', text: nom ? 'Demo para ' + nom : 'Prueba Ordena' })),
+        h('p', { class: 'frase', text: nom ? 'Demo para ' + nom : 'Conoce cómo funciona' })),
       h('div', { class: 'card' },
         h('ul', { class: 'ventajas' },
-          h('li', { text: 'Crea un código para cada persona y compártelo por WhatsApp.' }),
+          h('li', { text: 'Crea un código para cada persona que va a contar y compárteselo por WhatsApp.' }),
           h('li', { text: 'Cada una escanea los productos con la cámara de su celular.' }),
           h('li', { text: 'Tú ves los totales al instante.' })),
         err, go,
-        h('p', { class: 'mut', style: 'text-align:center;margin:12px 0 0', text: 'Es una tienda de prueba. No necesitas correo ni contraseña.' })));
+        h('p', { class: 'mut', style: 'text-align:center;margin:12px 0 0', text: 'App de prueba' })));
   }
 
   function cabecera(titulo, sub) {
