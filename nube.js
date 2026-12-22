@@ -104,7 +104,7 @@
   }
   function catalogo(empId, progreso) {
     return Promise.all([
-      paginar(function () { return init().from('productos').select('id,codigo,nombre,precio,color,talla,variantes,estado').eq('empresa_id', empId).order('codigo'); }, progreso),
+      paginar(function () { return init().from('productos').select('id,codigo,nombre,precio,color,talla,variantes,estado,foto_path').eq('empresa_id', empId).order('codigo'); }, progreso),
       paginar(function () { return init().from('producto_codigos').select('codigo,producto_id').eq('empresa_id', empId).order('codigo'); })
     ]).then(function (r) { return { productos: r[0], alternos: r[1] }; });
   }
@@ -146,6 +146,35 @@
       chk(await init().from('producto_codigos').upsert(lote, { onConflict: 'empresa_id,codigo', ignoreDuplicates: true }));
     }
   }
+
+  /* ---------- fotos de las prendas ---------- */
+  async function productoDe(job) {
+    var c = init(), q = c.from('productos').select('id,foto_path').eq('empresa_id', job.empresa_id);
+    q = job.producto_id ? q.eq('id', job.producto_id) : q.eq('codigo', job.codigo);
+    return chk(await q.limit(1))[0] || null;
+  }
+  /* Crea el producto si no existe y le pone la foto. Se puede repetir sin problema. */
+  async function subirFoto(job) {
+    var c = init(), p = await productoDe(job);
+    if (!p) {
+      chk(await c.from('productos').upsert({ id: job.id, empresa_id: job.empresa_id, codigo: job.codigo, nombre: job.nombre || '', origen: 'conteo' },
+        { onConflict: 'empresa_id,codigo', ignoreDuplicates: true }));
+      p = await productoDe(job);
+    }
+    if (!p) throw new Error('No se pudo crear el producto.');
+    if (!job.blob) return { id: p.id, codigo: job.codigo, foto_path: p.foto_path || null, nuevo: true };
+    if (p.foto_path) return { id: p.id, codigo: job.codigo, foto_path: p.foto_path, ya: true };
+    var ruta = job.empresa_id + '/' + p.id + '.jpg';
+    var s = await c.storage.from('fotos').upload(ruta, job.blob, { contentType: 'image/jpeg', upsert: true });
+    if (s.error) throw s.error;
+    chk(await c.from('productos').update({ foto_path: ruta }).eq('id', p.id));
+    return { id: p.id, codigo: job.codigo, foto_path: ruta };
+  }
+  async function urlFoto(ruta) {
+    var d = chk(await init().storage.from('fotos').createSignedUrl(ruta, 3600));
+    return d && d.signedUrl;
+  }
+  async function reservarCodigo(emp) { return chk(await init().rpc('reservar_codigos', { p_empresa: emp, p_cantidad: 1 })); }
 
   /* ---------- cola: cada lectura se guarda en el celular y se sube cuando hay señal ---------- */
   var cola = [], malas = [], clave = null, oyentes = [], enviando = false, sinSenal = false, fallos = 0, ultimoError = '';
@@ -204,7 +233,7 @@
     conteoAbierto: conteoAbierto, abrirConteo: abrirConteo, cerrarConteo: cerrarConteo,
     zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
     jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
-    consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo,
+    consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo, reservarCodigo: reservarCodigo, subirFoto: subirFoto, urlFoto: urlFoto,
     catalogo: catalogo, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
     abrirCola: abrirCola, encolar: encolar, quitarDeCola: quitarDeCola, pendientes: pendientes, enviar: enviar,
     estado: estado, alCambiar: function (f) { oyentes.push(f); }, reintentarMalas: reintentarMalas, listaMalas: listaMalas,

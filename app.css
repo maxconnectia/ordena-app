@@ -164,6 +164,27 @@ ul.lista li.anulado{opacity:.45;text-decoration:line-through}
 .x:active{background:#F5C6C0}
 .big{font:800 44px/1 var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 
+
+/* ---------- pasos: foto de la prenda y escáner ---------- */
+.paso{margin:0 0 16px}
+.paso-t{display:flex;align-items:center;gap:12px;margin:4px 0 10px}
+.paso-t .num{flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--gold);font:800 18px/34px var(--display);text-align:center;box-shadow:0 0 0 4px #FFE9B8}
+.paso-t b{display:block;font:700 17px/1.2 var(--display)}
+.paso-t small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.btn-foto{border:2px dashed #DDB04E;background:#FFFAEE;min-height:66px;font-size:16px;color:var(--ink)}
+.btn-foto:active{background:#FFF1CC}
+.btn-foto::before{content:"";width:24px;height:24px;background:currentColor;-webkit-mask:var(--i-camara) center/contain no-repeat;mask:var(--i-camara) center/contain no-repeat}
+.foto-lista{display:grid;grid-template-columns:84px 1fr;gap:6px 14px;align-items:center;padding:12px;border-radius:var(--r);background:#FFFAEE;border:1.5px solid #F0D79A}
+.foto-lista img{width:84px;height:84px;object-fit:cover;border-radius:14px;border:1px solid var(--line-2)}
+.foto-t{display:grid;gap:3px}
+.foto-t b{font:700 17px/1.2 var(--display);color:var(--ok)}
+.foto-b{grid-column:1/-1;display:flex;gap:8px;margin-top:6px}
+.res-foto{flex:none;width:58px;height:58px;object-fit:cover;border-radius:12px;border:1px solid var(--line-2)}
+.res .n{flex:1;min-width:0}
+.res .aviso{margin:4px 0 0}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}
+.enlace{display:block;margin:6px auto 12px;padding:10px 8px;border:0;background:none;color:var(--accent);font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
 /* ---------- totales ---------- */
 .hero-t{background:radial-gradient(130% 110% at 100% 0,#43331E 0,#1A1612 58%);border-color:#2E261C;color:#fff}
 .hero-t h3{color:#EFE5D0}

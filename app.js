@@ -1,10 +1,10 @@
 /* Ordena · pantallas: entrada, administrador y conteo */
 (function () {
   'use strict';
-  var N = window.Nube, L = window.Lector;
+  var N = window.Nube, L = window.Lector, F = window.Fotos;
   var VERSION = '0.1';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
-    propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false };
+    propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
 
   /* ---------- utilidades ---------- */
@@ -30,6 +30,7 @@
   function fmt(n) { return Number(n || 0).toLocaleString('es-CO'); }
   function plata(n) { return n == null ? '' : '$' + Number(n).toLocaleString('es-CO'); }
   function hora(iso) { try { return new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+  function nom(p) { return p ? (p.nombre || 'Sin nombre') : 'Sin ficha'; }
   function norm(c) { c = String(c || '').replace(/\s+/g, ''); if (/^0\d{12}$/.test(c)) c = c.slice(1); return c; }
   var tt = null;
   function aviso(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('on'); }, 2600); }
@@ -65,7 +66,7 @@
   function stopTimers() { clearInterval(S.timerTot); clearInterval(S.timerConteo); S.timerTot = S.timerConteo = null; }
 
   function pantallaInicio(mensaje) {
-    var cod = h('input', { type: 'text', class: 'cod', maxlength: '8', autocomplete: 'off', autocapitalize: 'characters', inputmode: 'text', placeholder: 'ABC123', 'aria-label': 'Código de tu jornada' });
+    var cod = h('input', { type: 'text', class: 'cod', maxlength: '8', autocomplete: 'off', autocapitalize: 'characters', inputmode: 'text', placeholder: 'ABC123', 'aria-label': 'Código de hoy' });
     var nom = h('input', { type: 'text', maxlength: '60', autocomplete: 'name', placeholder: 'Tu nombre (opcional)', 'aria-label': 'Tu nombre' });
     var err = h('div', { class: 'aviso mal', hidden: true });
     var go = h('button', { class: 'btn btn-p btn-w', type: 'submit', text: 'Entrar' });
@@ -75,7 +76,7 @@
       go.disabled = true; go.textContent = 'Entrando…';
       try { await N.entrarCodigo(c, nom.value.trim()); await arrancar(); }
       catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar'; }
-    } }, h('label', { class: 'l' }, 'Código de tu jornada', cod), h('label', { class: 'l' }, 'Tu nombre', nom), err, go);
+    } }, h('label', { class: 'l' }, 'Código de hoy', cod), h('label', { class: 'l' }, 'Tu nombre', nom), err, go);
     pintar(
       h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.svg', alt: 'Ordena, tu inventario' }),
         h('p', { class: 'frase', text: 'Entra con el código que te dio tu administrador.' })),
@@ -134,7 +135,7 @@
   }
   async function salirYa() { await N.salir(); S.ctx = null; pantallaInicio(); }
   async function pedirSalir() {
-    var e = N.estado(), extra = (e.pendientes || e.malas) ? '\n\nOJO: tienes ' + (e.pendientes + e.malas) + ' lecturas sin enviar. Si sales ahora se pierden.' : '';
+    var e = N.estado(), extra = (e.pendientes || e.malas) ? '\n\nOJO: tienes ' + (e.pendientes + e.malas) + ' lecturas sin enviar. Si sales ahora se pierden.' : (S.fotosPend ? '\n\nOJO: tienes ' + textoFotos() + '. Espera a que se suban antes de salir.' : '');
     if (confirm('¿Salir de Ordena?' + extra)) salirYa();
   }
 
@@ -160,11 +161,11 @@
     S.ctx = ctx; S.empresa = ctx.empresa; S.sede = ctx.sede; S.admin = ctx.rol === 'admin';
     S.propios = {}; S.ultimos = []; S.conteo = null; S.zonas = []; S.tab = 'contar';
     S.zonaId = N.lget('ordena.zona.' + ctx.user.id, null);
-    N.abrirCola(ctx.user.id);
+    N.abrirCola(ctx.user.id); S.foto = null; S.resItem = null; F.activar(ctx.empresa.id); contarFotos();
     $('sub').textContent = (S.empresa.nombre || '') + (S.sede && S.sede.nombre && S.sede.nombre.trim().toLowerCase() !== 'principal' ? ' · ' + S.sede.nombre : '');
     $('top').hidden = false; $('sync').hidden = false; $('btn-salir').hidden = false; $('nav').hidden = !S.admin;
     raiz.replaceChildren(construirContar(), h('section', { id: 'p-equipo', hidden: true }), h('section', { id: 'p-totales', hidden: true }));
-    marcarTab(); pintarResultado(null); pintarQty(); pintarTu(); pintarUltimos(); pintarCat();
+    marcarTab(); pintarResultado(null); pintarFoto(); pintarQty(); pintarTu(); pintarUltimos(); pintarCat();
     pintarSync(N.estado());
     if (!ctx.acceso) { bloqueo('Tu jornada terminó. Pídele al administrador un código nuevo.', true); return; }
     cargarConteo(true);
@@ -173,12 +174,14 @@
   }
 
   /* ---------- sincronización ---------- */
+  function textoFotos() { return S.fotosPend + (S.fotosPend === 1 ? ' foto por subir' : ' fotos por subir'); }
   function pintarSync(e) {
     var c = $('sync'); if (!c) return;
     var txt, est;
     if (e.malas) { est = 'mal'; txt = e.malas + ' sin guardar'; }
     else if (e.pendientes && e.sinSenal) { est = 'red'; txt = 'Sin señal · ' + e.pendientes + ' por enviar'; }
-    else if (e.pendientes) { est = 'pend'; txt = e.pendientes + ' por enviar'; }
+    else if (e.pendientes) { est = 'pend'; txt = e.pendientes + ' por enviar' + (S.fotosPend ? ' · ' + textoFotos() : ''); }
+    else if (S.fotosPend) { est = F.sinSenal() ? 'red' : 'pend'; txt = textoFotos(); }
     else { est = 'ok'; txt = 'Todo guardado'; }
     c.dataset.e = est; c.textContent = txt;
     var b = $('banda');
@@ -189,6 +192,17 @@
     }
   }
   N.alCambiar(pintarSync);
+  function contarFotos() { F.cuenta().then(function (n) { S.fotosPend = n; pintarSync(N.estado()); }); }
+  F.alCambiar(contarFotos);
+  F.alSubir(function (job, r) {
+    /* el producto ya existe en el servidor: se anota en el catálogo de este celular */
+    var viejo = S.catId[r.id] || S.cat[r.codigo];
+    var p = viejo || { id: r.id, codigo: r.codigo, nombre: '', precio: null };
+    p.foto_path = r.foto_path || p.foto_path || null;
+    S.cat[p.codigo] = p; S.catId[p.id] = p; if (!viejo) S.nCat++;
+    pintarCat();
+    if (r.ya && job.blob) aviso('Ese producto ya tenía foto. Dejé la que estaba.');
+  });
 
   /* ---------- conteo, zonas, catálogo ---------- */
   async function cargarConteo(primera) {
@@ -282,12 +296,20 @@
   function pintarQty() { $('qty').textContent = S.qty; }
   function pintarResultado(item) {
     var r = $('res'); if (!r) return;
-    if (!item) { r.replaceChildren(h('p', { class: 'mut', text: 'Apunta la cámara al código de la etiqueta.' })); return; }
-    r.replaceChildren(
-      h('div', { class: 't' }, h('span', { class: 'n', text: item.nombre || 'Sin ficha' }), h('span', { class: 'q', text: (item.cant > 0 ? '+' : '') + item.cant })),
-      h('div', { class: 't' }, h('span', { class: 'c', text: item.codigo }), item.nombre ? h('span', { class: 'mut', text: plata(item.precio) }) : h('span', { class: 'tag', text: 'No está en el catálogo' })),
+    S.resItem = item;
+    if (!item) { r.replaceChildren(h('p', { class: 'mut', text: 'Aquí aparecerá la prenda que escanees.' })); return; }
+    var url = item.fotoUrl || (item.fotoPath && S.urls[item.fotoPath]) || null;
+    if (!url && item.fotoPath && !S.urls[item.fotoPath]) pedirFoto(item);
+    r.replaceChildren.apply(r, [
+      h('div', { class: 't' }, url ? h('img', { class: 'res-foto', src: url, alt: '' }) : null, h('span', { class: 'n', text: item.nombre || 'Sin ficha' }), h('span', { class: 'q', text: (item.cant > 0 ? '+' : '') + item.cant })),
+      h('div', { class: 't' }, h('span', { class: 'c', text: item.codigo }), item.etiqueta ? h('span', { class: 'tag ok', text: item.etiqueta }) : item.nombre ? h('span', { class: 'mut', text: plata(item.precio) }) : h('span', { class: 'tag', text: 'No está en el catálogo' })),
+      item.nuevoCodigo ? h('div', { class: 'aviso', text: 'Código nuevo de Ordena. Anótalo en la prenda para no contarla dos veces.' }) : null,
       h('div', { class: 'mut', text: 'Tú llevas ' + fmt(S.propios[item.codigo] || 0) + ' de este producto' })
-    );
+    ].filter(Boolean));
+  }
+  function pedirFoto(item) {
+    S.urls[item.fotoPath] = S.urls[item.fotoPath] || null;
+    N.urlFoto(item.fotoPath).then(function (u) { if (!u) return; S.urls[item.fotoPath] = u; if (S.resItem === item) pintarResultado(item); }).catch(function () { delete S.urls[item.fotoPath]; });
   }
   function pintarUltimos() {
     var u = $('ultimos'); if (!u) return;
@@ -298,15 +320,28 @@
         it.anulado ? null : h('button', { class: 'x', 'aria-label': 'Deshacer', text: '✕', onclick: function () { deshacer(it); } }));
     }));
   }
-  function sumar(raw, cant, manual) {
+  function sumar(raw, cant, manual, nuevoCodigo) {
     if (!S.conteo) { aviso('No hay un conteo abierto.'); return false; }
     var cod = norm(raw); if (!cod) return false;
     var p = buscar(raw);
     var fila = { id: N.uuid(), empresa_id: S.empresa.id, conteo_id: S.conteo.id, zona_id: S.zonaId || null, producto_id: p ? p.id : null,
-      codigo: p ? p.codigo : cod, leido: (manual ? 'manual:' : '') + String(raw).slice(0, 110), cantidad: cant, dispositivo: dispositivo(), creado: new Date().toISOString() };
+      codigo: p ? p.codigo : cod, leido: (nuevoCodigo ? 'nuevo:' : manual ? 'manual:' : '') + String(raw).slice(0, 110), cantidad: cant, dispositivo: dispositivo(), creado: new Date().toISOString() };
     N.encolar(fila);
     S.propios[fila.codigo] = (S.propios[fila.codigo] || 0) + cant;
-    var item = { id: fila.id, codigo: fila.codigo, nombre: p ? p.nombre : null, precio: p ? p.precio : null, cant: cant, t: fila.creado, anulado: false, fila: fila };
+    var item = { id: fila.id, codigo: fila.codigo, nombre: p ? (p.nombre || 'Producto nuevo') : null, precio: p ? p.precio : null, cant: cant, t: fila.creado, anulado: false, fila: fila,
+      fotoPath: p ? p.foto_path : null, nuevoCodigo: !!nuevoCodigo };
+    /* Paso 1: si hay foto lista, se queda con este producto (o se crea si no existía) */
+    var foto = S.foto;
+    if (foto && p && p.foto_path) { aviso('Ese producto ya tiene foto. Dejé la que estaba.'); S.foto = null; URL.revokeObjectURL(foto.url); foto = null; pintarFoto(); }
+    if (foto || nuevoCodigo) {
+      F.encolar({ id: N.uuid(), empresa_id: S.empresa.id, user_id: S.ctx.user.id, producto_id: p ? p.id : null, codigo: fila.codigo, blob: foto ? foto.blob : null, creado: Date.now() });
+    }
+    if (!p && (foto || nuevoCodigo)) { item.nombre = 'Prenda nueva'; item.etiqueta = 'Prenda nueva para el catálogo'; }
+    if (foto) {
+      item.fotoUrl = foto.url; item.etiqueta = 'Foto guardada para el catálogo';
+      if (S.resItem && S.resItem.fotoUrl && S.resItem.fotoUrl !== foto.url) { try { URL.revokeObjectURL(S.resItem.fotoUrl); } catch (e) { } }
+      S.foto = null; pintarFoto();
+    }
     S.ultimos.unshift(item); if (S.ultimos.length > 60) S.ultimos.pop();
     pintarResultado(item); pintarUltimos(); pintarTu();
     var f = $('flash'); if (f) { f.className = 'flash on' + (p ? '' : ' mal'); setTimeout(function () { f.className = 'flash'; }, 420); }
@@ -336,24 +371,65 @@
       aviso(e && e.message === 'permiso' ? 'Permite el uso de la cámara en tu navegador.' : 'No se pudo abrir la cámara. Puedes escribir el código.');
     }
   }
+  /* Paso 1: foto de la prenda */
+  function pintarFoto() {
+    var z = $('foto-zona'); if (!z) return;
+    if (!S.foto) { z.replaceChildren(h('button', { class: 'btn btn-foto btn-w', id: 'b-foto', type: 'button', text: 'Tomar foto de la prenda', onclick: function () { $('f-foto').click(); } })); return; }
+    z.replaceChildren(h('div', { class: 'foto-lista' },
+      h('img', { src: S.foto.url, alt: 'Foto de la prenda' }),
+      h('div', { class: 'foto-t' }, h('b', { text: 'Foto lista' }), h('span', { class: 'mut', text: 'Se guarda con el código que escanees ahora.' })),
+      h('div', { class: 'foto-b' },
+        h('button', { class: 'btn btn-s btn-c', type: 'button', text: 'Otra foto', onclick: function () { $('f-foto').click(); } }),
+        h('button', { class: 'btn btn-s btn-c', type: 'button', text: 'Quitar', onclick: function () { URL.revokeObjectURL(S.foto.url); S.foto = null; pintarFoto(); } }))));
+  }
+  async function elegirFoto(ev) {
+    var f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    try {
+      var blob = await F.comprimir(f);
+      if (S.foto) URL.revokeObjectURL(S.foto.url);
+      S.foto = { blob: blob, url: URL.createObjectURL(blob) };
+      pintarFoto(); aviso('Foto lista. Ahora escanea el código.');
+    } catch (e) { aviso('No se pudo leer la foto. Inténtalo otra vez.'); }
+  }
+  /* Prenda sin etiqueta: Ordena le asigna el siguiente código de la numeración */
+  async function sinCodigo() {
+    if (!S.conteo) { aviso('No hay un conteo abierto.'); return; }
+    if (!confirm('¿Esta prenda no tiene código de barras ni QR?\n\nOrdena le dará un código nuevo para poder contarla.')) return;
+    preparaAudio();
+    try {
+      var n = await N.reservarCodigo(S.empresa.id);
+      if (Number(n) < 1000) { aviso('El administrador debe definir la numeración de etiquetas (pestaña Equipo).'); return; }
+      sumar(String(n), S.qty, false, true);
+    } catch (e) {
+      var m = (e && e.message) || '';
+      aviso(N.esRed(e) ? 'Necesitas señal para darle un código nuevo.' : /consecutivo/i.test(m) ? 'El administrador debe definir la numeración de etiquetas (pestaña Equipo).' : msgError(e));
+    }
+  }
   function construirContar() {
     var qty = h('b', { id: 'qty', text: '1' });
-    var man = h('input', { type: 'text', id: 'man', autocomplete: 'off', placeholder: 'Escribir un código a mano', 'aria-label': 'Código a mano' });
+    var man = h('input', { type: 'text', id: 'man', autocomplete: 'off', placeholder: 'Escribe el código', 'aria-label': 'Código a mano' });
     return h('section', { id: 'p-contar' },
       h('div', { id: 'banda', class: 'aviso', hidden: true }),
       h('div', { id: 'bloqueo', class: 'card', hidden: true }),
       h('div', { id: 'cuerpo-contar' },
         h('div', { class: 'fila', style: 'margin-bottom:10px' }, h('span', { class: 'chip', id: 'conteo-nombre', style: 'flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis', text: '' }),
           h('div', { class: 'crece', id: 'fila-zona', hidden: true }, h('select', { id: 'zona', 'aria-label': 'Zona', onchange: function (e) { S.zonaId = e.target.value || null; N.lset('ordena.zona.' + S.ctx.user.id, S.zonaId); } }))),
+        h('div', { class: 'paso' },
+          h('div', { class: 'paso-t' }, h('span', { class: 'num', text: '1' }), h('div', {}, h('b', { text: 'Foto de la prenda' }), h('small', { text: 'Para el catálogo. Es opcional.' }))),
+          h('div', { id: 'foto-zona' }),
+          h('input', { type: 'file', id: 'f-foto', accept: 'image/*', capture: 'environment', hidden: true, onchange: elegirFoto })),
+        h('div', { class: 'paso-t' }, h('span', { class: 'num', text: '2' }), h('div', {}, h('b', { text: 'Escanea el código de barras o QR' }), h('small', { text: 'Está en la etiqueta o atrás de la prenda.' }))),
         h('div', { class: 'camara' }, h('video', { id: 'video', playsinline: true, muted: true }), h('div', { class: 'mira' }), h('div', { class: 'flash', id: 'flash' }),
           h('button', { class: 'btn btn-p', id: 'b-cam', type: 'button', text: 'Activar cámara', onclick: activarCamara }),
           h('button', { class: 'btn btn-s luz', id: 'b-luz', type: 'button', hidden: true, text: 'Linterna', onclick: async function () { S.luz = !S.luz; var ok = await L.linterna(S.luz); if (!ok) { S.luz = false; aviso('Este celular no permite la linterna.'); } } })),
-        h('div', { class: 'cant', style: 'margin:10px 0' }, h('span', { style: 'font-weight:700', text: 'Cantidad por lectura' }),
+        h('div', { class: 'cant', style: 'margin:10px 0' }, h('span', { style: 'font-weight:700', text: '¿Cuántas unidades hay?' }),
           h('div', { class: 'step' }, h('button', { type: 'button', 'aria-label': 'Menos', text: '−', onclick: function () { S.qty = Math.max(1, S.qty - 1); pintarQty(); } }), qty,
             h('button', { type: 'button', 'aria-label': 'Más', text: '+', onclick: function () { S.qty = Math.min(999, S.qty + 1); pintarQty(); } }))),
         h('div', { class: 'res', id: 'res' }),
-        h('form', { class: 'fila', style: 'margin:10px 0', onsubmit: function (ev) { ev.preventDefault(); preparaAudio(); if (sumar(man.value, S.qty, true)) { man.value = ''; } } },
-          h('div', { class: 'crece' }, man), h('button', { class: 'btn btn-s', type: 'submit', text: 'Sumar' })),
+        h('p', { class: 'mut', style: 'margin:12px 0 6px', text: '¿No se puede escanear? Escribe el código.' }),
+        h('form', { class: 'fila', style: 'margin:0 0 4px', onsubmit: function (ev) { ev.preventDefault(); preparaAudio(); if (sumar(man.value, S.qty, true)) { man.value = ''; } } },
+          h('div', { class: 'crece' }, man), h('button', { class: 'btn btn-s', type: 'submit', text: 'Ingresar' })),
+        h('button', { class: 'enlace', id: 'b-sincodigo', type: 'button', text: 'Esta prenda no tiene código', onclick: sinCodigo }),
         h('div', { class: 'tu', id: 'tu', style: 'margin:6px 0 10px' }),
         h('p', { class: 'mut', id: 'cat-estado', style: 'margin-bottom:10px' }),
         h('h3', { class: 'ic ic-lista', text: 'Últimas lecturas' }), h('ul', { class: 'lista', id: 'ultimos' })
@@ -511,7 +587,7 @@
         h('button', { class: 'btn btn-s', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s', text: 'CSV', onclick: descargarCSV })),
       h('ul', { class: 'lista' }, filas.slice(0, 150).map(function (r) {
         var p = buscar(r.codigo);
-        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: p ? p.nombre : 'Sin ficha' }), h('small', { text: r.codigo + ' · ' + r.lecturas + ' lect.' })), h('span', { class: 'q', text: fmt(r.cantidad) }));
+        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: nom(p) }), h('small', { text: r.codigo + ' · ' + r.lecturas + ' lect.' })), h('span', { class: 'q', text: fmt(r.cantidad) }));
       })),
       filas.length > 150 ? h('p', { class: 'mut', text: 'Mostrando 150 de ' + fmt(filas.length) + '. Usa la búsqueda.' }) : null,
       !t.length ? h('p', { class: 'mut', text: 'Todavía no hay lecturas.' }) : null
