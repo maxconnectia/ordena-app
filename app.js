@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.9';
+  var VERSION = '0.10';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -33,6 +33,25 @@
   function nom(p) { return p ? (p.nombre || 'Sin nombre') : 'Sin ficha'; }
   function norm(c) { c = String(c || '').replace(/\s+/g, ''); if (/^0\d{12}$/.test(c)) c = c.slice(1); return c; }
   var tt = null;
+  /* Mensaje de confirmación propio de Ordena (en vez del cuadro gris del navegador) */
+  function confirmar(o) {
+    return new Promise(function (res) {
+      var previo = document.activeElement, velo;
+      function tecla(ev) { if (ev.key === 'Escape') { ev.preventDefault(); fin(false); } }
+      function fin(v) { document.removeEventListener('keydown', tecla, true); if (velo) velo.remove(); try { if (previo && previo.focus) previo.focus(); } catch (e) { } res(v); }
+      var no = h('button', { class: 'btn btn-s', type: 'button', id: 'dlg-no', text: o.no || 'Cancelar', onclick: function () { fin(false); } });
+      var si = h('button', { class: 'btn ' + (o.peligro ? 'btn-rojo' : 'btn-p'), type: 'button', id: 'dlg-ok', text: o.si || 'Aceptar', onclick: function () { fin(true); } });
+      velo = h('div', { class: 'velo', id: 'dlg', onclick: function (ev) { if (ev.target === velo) fin(false); } },
+        h('div', { class: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-titulo', 'aria-describedby': o.texto ? 'dlg-texto' : false },
+          h('h3', { id: 'dlg-titulo', text: o.titulo }),
+          o.texto ? h('p', { id: 'dlg-texto', class: 'dlg-t', text: o.texto }) : null,
+          o.ojo ? h('p', { class: 'dlg-ojo', id: 'dlg-ojo', text: o.ojo }) : null,
+          h('div', { class: 'dlg-bot' }, no, si)));
+      document.body.appendChild(velo);
+      document.addEventListener('keydown', tecla, true);
+      (o.peligro ? no : si).focus();
+    });
+  }
   function aviso(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('on'); }, 2600); }
   function msgError(e) {
     var m = (e && e.message) || String(e || '');
@@ -165,8 +184,11 @@
   }
   async function salirYa() { await N.salir(); S.ctx = null; pantallaInicio(); }
   async function pedirSalir() {
-    var e = N.estado(), extra = (e.pendientes || e.malas) ? '\n\nOJO: tienes ' + (e.pendientes + e.malas) + ' lecturas sin enviar. Si sales ahora se pierden.' : (S.fotosPend ? '\n\nOJO: tienes ' + textoFotos() + '. Espera a que se suban antes de salir.' : '');
-    if (confirm(S.demo && S.admin ? '¿Salir de la demo?\n\nSi sales, esta tienda de prueba se pierde.' + extra : '¿Salir de Ordena?' + extra)) salirYa();
+    var e = N.estado(), ojo = '';
+    if (e.pendientes || e.malas) ojo = 'Tienes ' + (e.pendientes + e.malas) + ' lecturas sin enviar. Si sales ahora se pierden.';
+    else if (S.fotosPend) ojo = 'Tienes ' + textoFotos() + '. Espera a que se suban antes de salir.';
+    var demo = S.demo && S.admin;
+    if (await confirmar({ titulo: demo ? '¿Salir de la demo?' : '¿Salir de Ordena?', texto: demo ? 'Si sales, esta tienda de prueba se pierde.' : '', ojo: ojo, si: 'Salir', peligro: !!(demo || ojo) })) salirYa();
   }
 
   /* ---------- arranque ---------- */
@@ -224,7 +246,7 @@
     else if (e.pendientes && e.sinSenal) { est = 'red'; txt = 'Sin señal · ' + e.pendientes + ' por enviar'; }
     else if (e.pendientes) { est = 'pend'; txt = e.pendientes + ' por enviar' + (S.fotosPend ? ' · ' + textoFotos() : ''); }
     else if (S.fotosPend) { est = F.sinSenal() ? 'red' : 'pend'; txt = textoFotos(); }
-    else { est = 'ok'; txt = 'Todo guardado'; }
+    else { est = 'ok'; txt = 'Guardado'; }
     c.dataset.e = est; c.textContent = txt;
     var b = $('banda');
     if (b) {
@@ -467,7 +489,7 @@
   /* Producto sin etiqueta: Ordena le asigna el siguiente código de la numeración */
   async function sinCodigo() {
     if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); return; }
-    if (!confirm('¿Este producto no tiene código de barras ni QR?\n\nOrdena le dará un código nuevo para poder contarlo.')) return;
+    if (!(await confirmar({ titulo: '¿Este producto no tiene código de barras ni QR?', texto: 'Ordena le dará un código nuevo para poder contarlo.', si: 'Sí, generar código' }))) return;
     preparaAudio();
     try {
       var n = await N.reservarCodigo(S.empresa.id);
@@ -552,14 +574,14 @@
   function tarjetaConteo() {
     var fecha = S.conteo ? new Date(S.conteo.abierto).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '';
     var cerrar = h('button', { class: 'btn btn-d', type: 'button', text: 'Cerrar conteo', onclick: async function () {
-      if (!confirm('¿Cerrar por completo el conteo "' + S.conteo.nombre + '"?\n\nDespués nadie podrá seguir contando en él. Podrás ver los totales.')) return;
+      if (!(await confirmar({ titulo: '¿Cerrar el conteo?', texto: S.conteo.nombre + '\n\nDespués nadie podrá seguir contando en él. Podrás ver los totales.', si: 'Cerrar conteo', peligro: true }))) return;
       try { var c = S.conteo; await N.cerrarConteo(c.id); c.estado = 'cerrado'; S.ultimoCerrado = c; S.conteo = null; S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo cerrado.'); } catch (e) { aviso(msgError(e)); }
     } });
     if (S.conteo && !enPausa()) {
       return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo en curso' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
         h('p', { class: 'mut', text: 'Iniciado el ' + fecha }),
         h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Finalizar jornada', onclick: async function () {
-          if (!confirm('¿Finalizar la jornada de hoy?\n\nNadie podrá contar hasta que pulses Iniciar conteo otra vez. Todo lo contado se conserva.')) return;
+          if (!(await confirmar({ titulo: '¿Finalizar la jornada de hoy?', texto: 'Nadie podrá contar hasta que pulses Iniciar conteo otra vez. Todo lo contado se conserva.', si: 'Finalizar jornada' }))) return;
           try { await N.pausarConteo(S.conteo.id); S.conteo.estado = 'pausado'; pintarEstadoConteo(); pintarEquipo(); aviso('Jornada finalizada. El conteo quedó en pausa.'); } catch (e) { aviso(msgError(e)); }
         } }),
         h('p', { class: 'mut', style: 'margin:4px 0 10px;font-size:13px', text: 'Finalizar jornada: pausa el conteo por hoy. Mañana pulsas Iniciar conteo y sigues donde quedaste.' }),
@@ -648,7 +670,7 @@
         h('div', { class: 'acc' },
           h('button', { class: 'btn btn-s btn-c', type: 'button', text: 'Copiar', 'aria-label': 'Copiar código de ' + j.nombre_persona, onclick: function () { copiarCodigo(j.codigo); } }),
           h('a', { class: 'btn btn-s btn-c', target: '_blank', rel: 'noopener', href: 'https://wa.me/?text=' + encodeURIComponent(mensajeWhats(j.codigo, j.nombre_persona)), 'aria-label': 'Compartir enlace con ' + j.nombre_persona, text: 'Compartir' }),
-          h('button', { class: 'btn btn-d btn-c', type: 'button', text: 'Quitar', 'aria-label': 'Quitar a ' + j.nombre_persona, onclick: async function () { if (!confirm('¿Quitar el código de ' + j.nombre_persona + '?\n\nYa no podrá entrar con él.')) return; try { await N.cerrarJornada(j.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } })));
+          h('button', { class: 'btn btn-d btn-c', type: 'button', text: 'Quitar', 'aria-label': 'Quitar a ' + j.nombre_persona, onclick: async function () { if (!(await confirmar({ titulo: '¿Quitar el código de ' + j.nombre_persona + '?', texto: 'Ya no podrá entrar con él.', si: 'Quitar', peligro: true }))) return; try { await N.cerrarJornada(j.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } })));
     }));
     return h('div', { class: 'card' }, h('h3', { class: 'ic ic-equipo', text: 'Personas que cuentan' }), h('p', { class: 'mut', text: 'Crea un código por cada persona que va a contar.' }),
       nom, h('button', { class: 'btn btn-p', text: 'Crear código', onclick: async function () {
@@ -661,7 +683,7 @@
     return h('div', { class: 'card' }, h('h3', { class: 'ic ic-zona', text: 'Zonas de la tienda' }), h('p', { class: 'mut', text: 'Así sabes dónde se contó cada cosa.' }),
       S.zonas.length ? h('ul', { class: 'lista' }, S.zonas.map(function (z) {
         return h('li', {}, h('div', { class: 'tx' }, h('b', { text: z.nombre })),
-          h('button', { class: 'x', 'aria-label': 'Borrar zona', text: '✕', onclick: async function () { if (!confirm('¿Borrar la zona "' + z.nombre + '"? Las lecturas ya hechas se conservan.')) return; try { await N.borrarZona(z.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } }));
+          h('button', { class: 'x', 'aria-label': 'Borrar zona', text: '✕', onclick: async function () { if (!(await confirmar({ titulo: '¿Borrar la zona "' + z.nombre + '"?', texto: 'Las lecturas ya hechas se conservan.', si: 'Borrar', peligro: true }))) return; try { await N.borrarZona(z.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } }));
       })) : null,
       h('div', { class: 'fila' }, h('div', { class: 'crece' }, nom), h('button', { class: 'btn btn-s', text: 'Agregar', onclick: async function () {
         if (!nom.value.trim()) return; try { await N.crearZona(S.empresa.id, S.sede.id, nom.value.trim()); pintarEquipo(); } catch (e) { aviso(/duplicate|unique|23505/i.test(e.message || '') ? 'Esa zona ya existe.' : msgError(e)); }
@@ -675,7 +697,7 @@
       def ? h('p', { class: 'mut', style: 'font-weight:700', text: 'El próximo código nuevo será el ' + S.siguiente + '.' }) : h('p', { class: 'aviso', text: 'Aún no lo has definido. Escribe el número desde el que quieres empezar.' }),
       h('div', { class: 'fila' }, h('div', { class: 'crece' }, n), h('button', { class: 'btn btn-s', text: def ? 'Cambiar' : 'Guardar', onclick: async function () {
         var v = Math.floor(Number(n.value)); if (!v || v < 1000) { aviso('Escribe un número de 4 cifras o más, por ejemplo 12350156.'); return; }
-        if (def && v < S.siguiente && !confirm('Vas a bajar el número de ' + S.siguiente + ' a ' + v + '. Puede repetir códigos que ya existen. ¿Seguir?')) return;
+        if (def && v < S.siguiente && !(await confirmar({ titulo: '¿Bajar el número?', texto: 'Vas a bajar el número de ' + S.siguiente + ' a ' + v + '. Puede repetir códigos que ya existen.', si: 'Sí, bajarlo', peligro: true }))) return;
         try { await N.configurarConsecutivo(S.empresa.id, v); pintarEquipo(); aviso('Guardado.'); } catch (e) { aviso(msgError(e)); }
       } })));
   }
