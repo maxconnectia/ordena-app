@@ -165,7 +165,7 @@ ul.lista li.anulado{opacity:.45;text-decoration:line-through}
 .big{font:800 44px/1 var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 
 
-/* ---------- pasos: foto de la prenda y escáner ---------- */
+/* ---------- pasos: foto del producto y escáner ---------- */
 .paso{margin:0 0 16px}
 .paso-t{display:flex;align-items:center;gap:12px;margin:4px 0 10px}
 .paso-t .num{flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--gold);font:800 18px/34px var(--display);text-align:center;box-shadow:0 0 0 4px #FFE9B8}

@@ -1,4 +1,4 @@
-/* Ordena · fotos de las prendas: se achican, se guardan en el celular y se suben cuando hay señal */
+/* Ordena · fotos de los productos: se achican, se guardan en el celular y se suben cuando hay señal */
 (function () {
   'use strict';
   var BD = 'ordena-fotos', ALM = 'trabajos';

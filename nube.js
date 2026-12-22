@@ -147,7 +147,7 @@
     }
   }
 
-  /* ---------- fotos de las prendas ---------- */
+  /* ---------- fotos de los productos ---------- */
   async function productoDe(job) {
     var c = init(), q = c.from('productos').select('id,foto_path').eq('empresa_id', job.empresa_id);
     q = job.producto_id ? q.eq('id', job.producto_id) : q.eq('codigo', job.codigo);
