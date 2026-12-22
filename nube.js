@@ -32,7 +32,7 @@
   async function sesion() { var r = await init().auth.getSession(); return r.data && r.data.session; }
   async function entrarAdmin(email, pass) { chk(await init().auth.signInWithPassword({ email: email, password: pass })); }
   async function crearCuenta(email, pass) {
-    var d = chk(await init().auth.signUp({ email: email, password: pass }));
+    var d = chk(await init().auth.signUp({ email: email, password: pass, options: { emailRedirectTo: location.origin + location.pathname } }));
     if (!d || !d.session) { var e = new Error('confirmar_correo'); e.confirmar = true; throw e; }
   }
   async function entrarCodigo(codigo, nombre) {

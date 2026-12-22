@@ -91,11 +91,11 @@
   function cabecera(titulo, sub) {
     return h('div', { class: 'portada mini' }, h('img', { class: 'logo-g', src: 'marca.svg', alt: '' }), h('h2', { text: titulo }), sub ? h('p', { class: 'mut', text: sub }) : null);
   }
-  function pantallaAdmin(nueva) {
+  function pantallaAdmin(nueva, mensaje) {
     var crear = nueva === true;
     var mail = h('input', { type: 'email', autocomplete: 'email', placeholder: 'correo@ejemplo.com', required: true, 'aria-label': 'Correo' });
     var pass = h('input', { type: 'password', autocomplete: crear ? 'new-password' : 'current-password', placeholder: 'Contraseña', required: true, minlength: '6', 'aria-label': 'Contraseña' });
-    var err = h('div', { class: 'aviso mal', hidden: true });
+    var err = h('div', { class: mensaje ? 'aviso ok' : 'aviso mal', hidden: !mensaje, text: mensaje || '' });
     var go = h('button', { class: 'btn btn-p btn-w', type: 'submit', text: crear ? 'Crear cuenta' : 'Entrar' });
     var form = h('form', { class: 'card', onsubmit: async function (ev) {
       ev.preventDefault(); err.hidden = true; go.disabled = true; go.textContent = 'Un momento…';
@@ -141,6 +141,14 @@
 
   /* ---------- arranque ---------- */
   async function arrancar() {
+    /* Al volver del enlace del correo, la dirección trae la sesión en el "#": se limpia y se pide entrar */
+    var hv = location.hash || '';
+    if (/access_token=|error_description=|error_code=/.test(hv)) {
+      var vencio = !/access_token=/.test(hv);
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+      pantallaAdmin(false, vencio ? 'El enlace del correo venció. Entra con tu correo y contraseña; si no puedes, crea la cuenta otra vez.' : 'Listo, tu correo quedó confirmado. Entra con tu correo y contraseña.');
+      return;
+    }
     cargando('Entrando…');
     var ctx = null;
     try { ctx = await N.contexto(); }
