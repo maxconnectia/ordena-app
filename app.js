@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.5';
+  var VERSION = '0.6';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -659,19 +659,17 @@
     var busca = $('tot-q') || h('input', { type: 'search', id: 'tot-q', placeholder: 'Buscar producto', 'aria-label': 'Buscar', oninput: pintarListaTot });
     c.replaceChildren.apply(c, [
       S.totError ? h('div', { class: 'aviso mal', text: S.totError }) : null,
-      h('div', { class: 'card hero-t' }, h('h3', { text: cn.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades contadas' + (cn.estado === 'cerrado' ? ' · conteo cerrado' : cn.estado === 'pausado' ? ' · conteo en pausa' : '') }),
+      h('div', { class: 'card hero-t' }, h('h3', { text: cn.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: 'unidades en total' + (cn.estado === 'cerrado' ? ' · conteo cerrado' : cn.estado === 'pausado' ? ' · conteo en pausa' : '') }),
         h('div', { class: 'stats' },
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-oro', 'aria-hidden': 'true' }), h('b', { text: fmt(prod) }), h('span', { text: prod === 1 ? 'producto contado' : 'productos contados' })),
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-ok', 'aria-hidden': 'true' }), h('b', { text: fmt(lect) }), h('span', { text: lect === 1 ? 'escaneo' : 'escaneos' })),
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-av', 'aria-hidden': 'true' }), h('b', { text: fmt(sinFicha) }), h('span', { text: 'sin nombre' })),
-          h('div', { class: 'stat' }, h('i', { class: 'ico ico-in', 'aria-hidden': 'true' }), h('b', { text: fmt(S.nCat) }), h('span', { text: 'en el catálogo' }))),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-oro', 'aria-hidden': 'true' }), h('b', { text: fmt(prod) }), h('span', { text: prod === 1 ? 'producto distinto' : 'productos distintos' })),
+          h('div', { class: 'stat' }, h('i', { class: 'ico ico-av', 'aria-hidden': 'true' }), h('b', { text: fmt(sinFicha) }), h('span', { text: 'sin nombre' }))),
         sinFicha ? h('p', { class: 'nota-t', id: 'nota-sin-nombre', text: (sinFicha === 1 ? '1 producto todavía no tiene nombre, por eso sale solo con su código.' : fmt(sinFicha) + ' productos todavía no tienen nombre, por eso salen solo con su código.') + ' Para ponerles nombre, sube un Excel con ellos en 1 · Preparar conteo.' }) : null),
       h('div', { style: 'margin-bottom:10px' }, busca),
       h('div', { class: 'fila', style: 'margin-bottom:12px' },
         h('button', { class: 'btn btn-s crece', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s crece', id: 'b-excel', text: 'Descargar Excel', onclick: descargarExcel })),
       h('ul', { class: 'lista' }, filas.slice(0, 150).map(function (r) {
         var p = buscar(r.codigo);
-        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: p && p.nombre ? p.nombre : 'Producto sin nombre' }), h('small', { text: r.codigo + ' · ' + r.lecturas + (r.lecturas === 1 ? ' escaneo' : ' escaneos') })), h('span', { class: 'q', text: fmt(r.cantidad) }));
+        return h('li', {}, h('div', { class: 'tx' }, h('b', { text: p && p.nombre ? p.nombre : 'Producto sin nombre' }), h('small', { text: r.codigo })), h('span', { class: 'q', text: fmt(r.cantidad) }));
       })),
       filas.length > 150 ? h('p', { class: 'mut', text: 'Mostrando 150 de ' + fmt(filas.length) + '. Usa la búsqueda.' }) : null,
       !t.length ? h('p', { class: 'mut', text: 'Todavía no se ha contado nada.' }) : null
@@ -704,8 +702,8 @@
   function descargarExcel() {
     if (!window.fflate) { aviso('No se pudo preparar el Excel. Recarga la app.'); return; }
     var datos = (S.tot || []).slice().sort(function (a, b) { return a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0; });
-    var filas = [['Código', 'Producto', 'Cantidad', 'Escaneos']].concat(datos.map(function (r) { var p = buscar(r.codigo); return [String(r.codigo), p ? (p.nombre || '') : '', Number(r.cantidad), Number(r.lecturas)]; }));
-    var bin = armarXlsx(filas, [18, 44, 12, 12]);
+    var filas = [['Código', 'Producto', 'Cantidad']].concat(datos.map(function (r) { var p = buscar(r.codigo); return [String(r.codigo), p ? (p.nombre || '') : '', Number(r.cantidad)]; }));
+    var bin = armarXlsx(filas, [18, 44, 12]);
     var nombre = 'conteo-' + (S.totConteo ? S.totConteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.xlsx';
     var a = h('a', { href: URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: nombre });
     document.body.append(a); a.click(); a.remove();
