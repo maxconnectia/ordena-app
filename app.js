@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.15';
+  var VERSION = '0.16';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -657,10 +657,10 @@
 
   function tarjetaCatalogo() {
     var arch = h('input', { type: 'file', id: 'f-cat', accept: '.xlsx,.csv,.txt', hidden: true, onchange: elegirArchivoCat });
-    return h('div', { class: 'card', id: 'card-cat' }, h('h3', { class: 'ic ic-catalogo', text: 'Catálogo de productos' }),
-      h('p', { class: 'mut', text: S.nCat ? 'Tienes ' + fmt(S.nCat) + ' productos en el catálogo. Si tienes un Excel con más productos, súbelo. No se borra nada.' : 'En este momento no hay productos cargados. Si tienes un Excel con productos ya creados para el catálogo, súbelo.' }),
-      h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Subir Excel', onclick: function () { arch.click(); } }),
-      h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Ejemplo: una columna con el código y otra con el nombre de cada producto.' }));
+    return h('div', { class: 'card', id: 'card-cat' }, h('h3', { class: 'ic ic-catalogo', text: 'Subir mi inventario' }),
+      h('p', { class: 'mut', text: S.nCat ? 'Tienes ' + fmt(S.nCat) + ' productos en tu inventario. Si tienes más, súbelos: no se borra nada. Luego se cruza con el conteo físico.' : 'Sube el inventario que tienes. Luego se cruza con el conteo físico.' }),
+      h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Subir inventario', onclick: function () { arch.click(); } }),
+      h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Ejemplo: una columna con el código y otra con el nombre de cada producto. Las demás columnas que tengas también se guardan.' }));
   }
   async function elegirArchivoCat(ev) {
     var f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
@@ -715,7 +715,7 @@
         S.cargandoCat = false; await cargarCatalogo();
         var pares = a.items.filter(function (it) { return it.barras && S.cat[it.codigo] && !S.cat[it.barras]; }).map(function (it) { return { codigo: it.barras, producto_id: S.cat[it.codigo].id }; });
         if (pares.length) { await N.guardarAlternos(S.empresa.id, pares); S.cargandoCat = false; await cargarCatalogo(); }
-        aviso('Catálogo cargado: ' + fmt(S.nCat) + ' productos.'); pintarEquipo();
+        aviso('Inventario cargado: ' + fmt(S.nCat) + ' productos.'); pintarEquipo();
       } catch (e) { $('prog-cat').textContent = 'No se pudo guardar: ' + msgError(e); go.disabled = false; cancelar.disabled = false; }
     } });
     var guardara = (a.columnas || []).filter(function (c) { return elegidas.indexOf(c.i) >= 0; }).map(function (c) { return c.titulo; });
