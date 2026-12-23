@@ -291,3 +291,16 @@ p.cuentan{margin:16px 0 0;padding:14px;border-radius:16px;background:var(--ink);
 .cols-otras{margin:4px 0 8px}
 .chk-col{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-2);font-size:15px}
 .chk-col input{width:22px;height:22px;flex:none;accent-color:var(--gold-2)}
+
+.enlace-pc{font:600 13px/1.4 var(--mono);word-break:break-all;background:var(--soft);border-radius:12px;padding:10px 12px;color:var(--ink)}
+
+/* ---------- pantalla de computador: el administrador trabaja más ancho ---------- */
+@media (min-width:960px) and (pointer:fine){
+  main{max-width:1080px;padding-top:22px}
+  #p-contar{max-width:560px;margin-left:auto;margin-right:auto}
+  #p-equipo{column-count:2;column-gap:20px}
+  #p-equipo>*{break-inside:avoid}
+  #p-equipo>#card-demo{column-span:all}
+  #p-totales ul.lista{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #p-totales .hero-t{max-width:none}
+}

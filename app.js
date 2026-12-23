@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.18';
+  var VERSION = '0.19';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fichas: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -86,6 +86,23 @@
   function cargando(txt) { pintar(h('div', { class: 'centro' }, h('img', { class: 'logo-g latir', src: 'marca.webp', alt: '' }), h('p', { class: 'mut', text: txt || 'Cargando…' }))); }
   function stopTimers() { clearInterval(S.timerTot); clearInterval(S.timerConteo); S.timerTot = S.timerConteo = null; }
 
+  /* Contar es solo desde el celular. El administrador sí puede trabajar en el PC. */
+  function esPC() { try { return window.matchMedia('(pointer: fine)').matches && window.innerWidth >= 900; } catch (e) { return false; } }
+  function avisoSoloCelular(cod, conSalir) {
+    var enlace = location.origin + location.pathname + (cod ? '?c=' + encodeURIComponent(cod) : '');
+    return h('div', { class: 'card', id: 'solo-celular' },
+      h('h3', { class: 'ic ic-equipo', text: 'Para contar, usa tu celular' }),
+      h('p', { class: 'mut', text: 'Contar es solo desde el celular. Abre este enlace en tu celular' + (cod ? ' y entra con el código.' : ' e ingresa con tu código.') }),
+      h('div', { class: 'enlace-pc', text: enlace }),
+      h('button', { class: 'btn btn-p btn-w', type: 'button', text: 'Copiar enlace', onclick: function () {
+        try { navigator.clipboard.writeText(enlace).then(function () { aviso('Enlace copiado.'); }, function () { aviso('Copia el enlace a mano.'); }); } catch (e) { aviso('Copia el enlace a mano.'); }
+      } }),
+      conSalir ? h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Salir', onclick: salirYa }) : null);
+  }
+  function pantallaSoloCelular() {
+    pintar(h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 1000, height: 796, alt: 'Ordena, tu inventario' })), avisoSoloCelular('', true));
+  }
+
   function pantallaInicio(mensaje) {
     var cod = h('input', { type: 'text', class: 'cod', maxlength: '8', autocomplete: 'off', autocapitalize: 'characters', inputmode: 'text', placeholder: 'ABC123', 'aria-label': 'Código de hoy' });
     var nom = h('input', { type: 'text', maxlength: '60', autocomplete: 'name', placeholder: 'Tu nombre (opcional)', 'aria-label': 'Tu nombre' });
@@ -98,14 +115,17 @@
       try { await N.entrarCodigo(c, nom.value.trim()); await arrancar(); }
       catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar'; }
     } }, h('label', { class: 'l' }, 'Código de hoy', cod), h('label', { class: 'l' }, 'Tu nombre', nom), err, go);
+    var pc = esPC(), qc = '';
+    try { qc = (new URLSearchParams(location.search).get('c') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); } catch (e) { }
     pintar(
       h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 1000, height: 796, alt: 'Ordena, tu inventario' }),
-        h('p', { class: 'frase', text: 'Entra con el código que te dio tu administrador.' })),
+        h('p', { class: 'frase', text: pc ? 'Administra tu inventario desde el computador.' : 'Entra con el código que te dio tu administrador.' })),
       mensaje ? h('div', { class: 'aviso', text: mensaje }) : null,
-      form,
+      pc ? avisoSoloCelular(qc, false) : form,
       h('div', { class: 'sep', text: 'o' }),
       h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Soy administrador', onclick: pantallaAdmin })
     );
+    if (pc) return;
     try {
       var q = new URLSearchParams(location.search).get('c');
       if (q) { cod.value = q.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); history.replaceState(null, '', location.pathname); }
@@ -218,6 +238,7 @@
     if (!ctx) { pantallaInicio(); return; }
     if (ctx.rol === 'sin-sesion') { await N.salir(); pantallaInicio('Tu entrada ya no es válida. Escribe un código nuevo.'); return; }
     if (ctx.rol === 'admin' && !ctx.empresa) { pantallaCrearEmpresa(); return; }
+    if (ctx.rol !== 'admin' && esPC()) { pantallaSoloCelular(); return; }
     if (!ctx.sinRed) N.lset('ordena.ctx', { rol: ctx.rol, user: { id: ctx.user.id, is_anonymous: ctx.user.is_anonymous }, nombre: ctx.nombre, empresa: ctx.empresa, sede: ctx.sede, sedes: ctx.sedes, acceso: ctx.acceso });
     montar(ctx);
   }
