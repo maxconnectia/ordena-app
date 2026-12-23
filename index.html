@@ -5,8 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ordena</title>
 <meta name="theme-color" content="#1A1612">
+<meta name="description" content="Cuenta tu inventario con el celular: escanea, cuenta y listo.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ordena · Tu inventario">
+<meta property="og:description" content="Cuenta tu inventario con el celular: escanea, cuenta y listo.">
+<meta property="og:image" content="https://maxconnectia.github.io/ordena-app/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="marca.svg">
 <link rel="icon" type="image/png" href="icono-48.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fuentes/bricolage.woff2" as="font" type="font/woff2" crossorigin>
@@ -15,7 +22,7 @@
 </head>
 <body>
 <header class="top" id="top" hidden>
-  <div class="marca"><img class="logo" src="marca.svg" alt=""><div class="marca-t"><b class="sr">Ordena</b><img class="nombre" src="texto.svg" alt=""><small id="sub"></small></div></div>
+  <div class="marca"><img class="logo" src="marca.webp" width="42" height="42" alt=""><div class="marca-t"><b class="sr">Ordena</b><img class="nombre" src="texto.webp" width="95" height="17" alt=""><small id="sub"></small></div></div>
   <div class="der"><span id="sync" class="chip" data-e="ok" role="status" hidden>Guardado</span><button id="btn-salir" class="salir" type="button" hidden>Salir</button></div>
 </header>
 <main id="app"></main>

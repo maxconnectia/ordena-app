@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.11';
+  var VERSION = '0.12';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -82,7 +82,7 @@
 
   /* ---------- pantallas de entrada ---------- */
   function pintar(...nodos) { stopTimers(); L.detener(); raiz.replaceChildren(...nodos.filter(Boolean)); $('top').hidden = true; $('nav').hidden = true; $('sync').hidden = true; $('btn-salir').hidden = true; $('sub').textContent = ''; }
-  function cargando(txt) { pintar(h('div', { class: 'centro' }, h('img', { class: 'logo-g latir', src: 'marca.svg', alt: '' }), h('p', { class: 'mut', text: txt || 'Cargando…' }))); }
+  function cargando(txt) { pintar(h('div', { class: 'centro' }, h('img', { class: 'logo-g latir', src: 'marca.webp', alt: '' }), h('p', { class: 'mut', text: txt || 'Cargando…' }))); }
   function stopTimers() { clearInterval(S.timerTot); clearInterval(S.timerConteo); S.timerTot = S.timerConteo = null; }
 
   function pantallaInicio(mensaje) {
@@ -98,7 +98,7 @@
       catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar'; }
     } }, h('label', { class: 'l' }, 'Código de hoy', cod), h('label', { class: 'l' }, 'Tu nombre', nom), err, go);
     pintar(
-      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.svg', alt: 'Ordena, tu inventario' }),
+      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 831, height: 652, alt: 'Ordena, tu inventario' }),
         h('p', { class: 'frase', text: 'Entra con el código que te dio tu administrador.' })),
       mensaje ? h('div', { class: 'aviso', text: mensaje }) : null,
       form,
@@ -126,7 +126,7 @@
       catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar a la demo'; }
     });
     pintar(
-      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.svg', alt: 'Ordena, tu inventario' }),
+      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 831, height: 652, alt: 'Ordena, tu inventario' }),
         h('p', { class: 'frase', text: nom ? 'Demo para ' + nom : 'Conoce cómo funciona' })),
       h('div', { class: 'card' },
         h('ul', { class: 'ventajas' },
@@ -138,7 +138,7 @@
   }
 
   function cabecera(titulo, sub) {
-    return h('div', { class: 'portada mini' }, h('img', { class: 'logo-g', src: 'marca.svg', alt: '' }), h('h2', { text: titulo }), sub ? h('p', { class: 'mut', text: sub }) : null);
+    return h('div', { class: 'portada mini' }, h('img', { class: 'logo-g', src: 'marca.webp', alt: '' }), h('h2', { text: titulo }), sub ? h('p', { class: 'mut', text: sub }) : null);
   }
   function pantallaAdmin(nueva, mensaje) {
     var crear = nueva === true;
