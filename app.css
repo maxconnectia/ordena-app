@@ -285,3 +285,9 @@ p.cuentan{margin:16px 0 0;padding:14px;border-radius:16px;background:var(--ink);
 .res .aviso-g{margin:6px 0 0;font-size:14px;line-height:1.35;color:var(--muted)}
 .res .btn{margin-top:8px}
 .res{scroll-margin-bottom:200px}
+.cols-excel{margin:4px 0 8px}
+.campo-col{display:block;margin:8px 0}
+.campo-col span{display:block;font-weight:700;font-size:14px;margin-bottom:4px}
+.cols-otras{margin:4px 0 8px}
+.chk-col{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-2);font-size:15px}
+.chk-col input{width:22px;height:22px;flex:none;accent-color:var(--gold-2)}

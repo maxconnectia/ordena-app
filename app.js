@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.14';
+  var VERSION = '0.15';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -56,6 +56,7 @@
   function msgError(e) {
     var m = (e && e.message) || String(e || '');
     if (N.esRed(e)) return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.';
+    if (/extras/i.test(m) && /schema cache|column/i.test(m)) return 'Falta un paso en la base de datos para guardar las columnas propias. Avisa a MaxConnect.';
     if (/crear_demo|schema cache|Could not find the function/i.test(m)) return 'La demo todavía no está lista. Avísale a quien te envió el enlace.';
     if (/codigo_invalido/.test(m)) return 'Ese código no existe o ya venció. Pídele uno nuevo al administrador.';
     if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos.';
@@ -400,6 +401,7 @@
     r.replaceChildren.apply(r, [
       h('div', { class: 't' }, url ? h('img', { class: 'res-foto', src: url, alt: '' }) : null, h('span', { class: 'n', text: item.nombre || 'Sin ficha' }), h('span', { class: 'q', text: (item.cant > 0 ? '+' : '') + item.cant })),
       h('div', { class: 't' }, h('span', { class: 'c', text: item.codigo }), item.etiqueta ? h('span', { class: 'tag ok', text: item.etiqueta }) : item.nombre ? h('span', { class: 'mut', text: plata(item.precio) }) : h('span', { class: 'tag', text: 'No está en el catálogo' })),
+      item.detalle ? h('div', { class: 'mut', text: item.detalle }) : null,
       item.nuevoCodigo ? h('div', { class: 'aviso', text: 'Código nuevo generado por Ordena. Anótalo en el producto para no contarlo dos veces.' }) : null,
       item.pendiente ? h('div', { class: 'aviso-g', text: 'Elige cuántas unidades hay con − y +. Luego toca «Guardar y escanear otro».' }) : h('div', { class: 'mut', text: 'Tú llevas ' + fmt(S.propios[item.codigo] || 0) + ' de este producto' }),
       item.pendiente ? h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Solo guardar', onclick: function () { guardarPendiente(); } }) : null
@@ -427,7 +429,7 @@
       codigo: p ? p.codigo : cod, leido: (nuevoCodigo ? 'nuevo:' : manual ? 'manual:' : '') + String(raw).slice(0, 110), cantidad: cant, dispositivo: dispositivo(), creado: new Date().toISOString() };
     N.encolar(fila);
     S.propios[fila.codigo] = (S.propios[fila.codigo] || 0) + cant;
-    var item = { id: fila.id, codigo: fila.codigo, nombre: p ? (p.nombre || 'Producto nuevo') : null, precio: p ? p.precio : null, cant: cant, t: fila.creado, anulado: false, fila: fila,
+    var item = { id: fila.id, codigo: fila.codigo, nombre: p ? (p.nombre || 'Producto nuevo') : null, precio: p ? p.precio : null, detalle: detalleDe(p), cant: cant, t: fila.creado, anulado: false, fila: fila,
       fotoPath: p ? p.foto_path : null, nuevoCodigo: !!nuevoCodigo };
     /* Paso 1: si hay foto lista, se queda con este producto (o se crea si no existía) */
     var foto = S.foto;
@@ -453,9 +455,14 @@
   }
   /* ---------- Cámara: una lectura por vez ----------
      Al leer un código la cámara se congela y queda "por guardar". La persona elige la cantidad y toca el botón de la cámara. */
+  /* Línea corta para reconocer el producto: referencia, marca, talla y color si los tiene */
+  function detalleDe(p) {
+    if (!p) return '';
+    return [p.referencia ? 'Ref. ' + p.referencia : '', p.marca || '', p.talla ? 'Talla ' + p.talla : '', p.color || ''].filter(Boolean).join(' · ');
+  }
   function pintarPendiente() {
     var pe = S.pend; if (!pe) return;
-    pintarResultado({ pendiente: true, codigo: pe.p ? pe.p.codigo : pe.cod, nombre: pe.p ? (pe.p.nombre || 'Producto nuevo') : null, precio: pe.p ? pe.p.precio : null, cant: S.qty, fotoPath: pe.p ? pe.p.foto_path : null });
+    pintarResultado({ pendiente: true, codigo: pe.p ? pe.p.codigo : pe.cod, nombre: pe.p ? (pe.p.nombre || 'Producto nuevo') : null, precio: pe.p ? pe.p.precio : null, detalle: detalleDe(pe.p), cant: S.qty, fotoPath: pe.p ? pe.p.foto_path : null });
   }
   function pintarBotonCamara() {
     var b = $('b-cam'), c = document.querySelector('.camara'); if (!b) return;
@@ -659,26 +666,65 @@
     var f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
     var prev = $('prev-cat'); prev.replaceChildren(h('p', { class: 'mut', text: 'Leyendo ' + f.name + '…' }));
     try {
-      var a = window.Importar.analizar(await window.Importar.leerArchivo(f));
-      if (!a.ok) { prev.replaceChildren(h('div', { class: 'aviso mal', text: 'No encontré las columnas "Código" y "Nombre". Columnas que vi: ' + (a.cabecera.join(' · ') || 'ninguna') + '.' })); return; }
-      if (!a.items.length) { prev.replaceChildren(h('div', { class: 'aviso mal', text: 'El archivo no tiene productos con código y nombre.' })); return; }
-      var nuevos = a.items.filter(function (it) { return !S.cat[it.codigo]; }).length, ya = a.items.length - nuevos;
-      var muestra = a.items.slice(0, 3).map(function (it) { return h('li', {}, h('div', { class: 'tx' }, h('b', { text: it.nombre }), h('small', { text: it.codigo + (it.precio ? ' · ' + plata(it.precio) : '') }))); });
-      var info = h('p', { class: 'mut', id: 'prog-cat', text: fmt(a.items.length) + ' productos: ' + fmt(nuevos) + ' nuevos y ' + fmt(ya) + ' que ya existen.' + (a.repetidas ? ' (' + fmt(a.repetidas) + ' repetidos en el archivo)' : '') + (a.descartadas ? ' (' + fmt(a.descartadas) + ' filas sin código o sin nombre, ignoradas)' : '') });
-      var go = h('button', { class: 'btn btn-p', type: 'button', text: 'Cargar ' + fmt(a.items.length) + ' productos', onclick: async function () {
-        go.disabled = true; cancelar.disabled = true;
-        try {
-          var existentes = S.cat;
-          await N.guardarProductos(S.empresa.id, a.items, existentes, function (n) { $('prog-cat').textContent = 'Guardando… ' + fmt(n) + ' de ' + fmt(a.items.length); });
-          S.cargandoCat = false; await cargarCatalogo();
-          var pares = a.items.filter(function (it) { return it.barras && S.cat[it.codigo] && !S.cat[it.barras]; }).map(function (it) { return { codigo: it.barras, producto_id: S.cat[it.codigo].id }; });
-          if (pares.length) { await N.guardarAlternos(S.empresa.id, pares); S.cargandoCat = false; await cargarCatalogo(); }
-          aviso('Catálogo cargado: ' + fmt(S.nCat) + ' productos.'); pintarEquipo();
-        } catch (e) { $('prog-cat').textContent = 'No se pudo guardar: ' + msgError(e); go.disabled = false; cancelar.disabled = false; }
-      } });
-      var cancelar = h('button', { class: 'btn btn-s', type: 'button', text: 'Cancelar', onclick: function () { prev.replaceChildren(); } });
-      prev.replaceChildren(h('div', { class: 'card', style: 'background:var(--soft);margin:8px 0 0' }, info, h('ul', { class: 'lista' }, muestra), go, cancelar));
+      var filas = await window.Importar.leerArchivo(f);
+      var a = window.Importar.analizar(filas);
+      pintarImportar(filas, Object.assign({ ini: a.ini }, a.cols || {}), !a.ok);
     } catch (e) { prev.replaceChildren(h('div', { class: 'aviso mal', text: (e && e.message) || 'No pude leer el archivo.' })); }
+  }
+  /* Vista previa de un Excel: muestra qué columna entendió para cada dato y deja cambiarla */
+  function pintarImportar(filas, mapa, abierto) {
+    var prev = $('prev-cat'), a = window.Importar.analizar(filas, mapa), cab = a.cabecera || [];
+    if (a.ok && !mapa.otras) mapa.otras = (a.columnas || []).map(function (c) { return c.i; });
+    var cancelar = h('button', { class: 'btn btn-s', type: 'button', text: 'Cancelar', onclick: function () { prev.replaceChildren(); } });
+    var lista = function (campo, etiqueta, opcional) {
+      var sel = h('select', { 'aria-label': etiqueta });
+      sel.append(h('option', { value: '', text: opcional ? '— Ninguna —' : 'Elige una columna', selected: mapa[campo] == null }));
+      cab.forEach(function (t, i) { if (t) sel.append(h('option', { value: String(i), text: t.length > 42 ? t.slice(0, 41) + '…' : t, selected: mapa[campo] === i })); });
+      sel.addEventListener('change', function () { mapa[campo] = sel.value === '' ? null : Number(sel.value); pintarImportar(filas, mapa, true); });
+      return h('label', { class: 'campo-col' }, h('span', { text: etiqueta }), sel);
+    };
+    var columnas = h('div', { class: 'cols-excel' }, lista('codigo', 'Código', false), lista('nombre', 'Nombre', false), lista('precio', 'Precio de venta', true), lista('barras', 'Código de barras', true));
+    var nombreCol = function (k) { return cab[a.cols[k]] || ''; };
+    var caja = h('div', { class: 'card', style: 'background:var(--soft);margin:8px 0 0' });
+    var falla = null;
+    if (!a.ok) falla = (mapa.codigo != null && mapa.nombre != null) ? 'El código y el nombre deben ser columnas distintas.' : 'No supe cuáles columnas son el código y el nombre. Elígelas aquí abajo.';
+    else if (!a.items.length) falla = 'El archivo no tiene productos con código y nombre. Revisa las columnas.';
+    if (falla) { caja.append(h('div', { class: 'aviso mal', text: falla }), columnas, cancelar); prev.replaceChildren(caja); return; }
+
+    /* otras columnas del archivo: se conservan las marcadas (referencia, marca, color… o cualquiera que use el cliente) */
+    var elegidas = a.otras;
+    var otrasUI = (a.columnas || []).length ? h('div', { class: 'cols-otras' },
+      h('p', { class: 'mut', style: 'margin:8px 0 4px', text: 'Otras columnas de tu archivo. Marca las que quieres guardar en cada producto:' }),
+      (a.columnas || []).map(function (c) {
+        var cb = h('input', { type: 'checkbox', 'aria-label': c.titulo, checked: elegidas.indexOf(c.i) >= 0 });
+        cb.addEventListener('change', function () {
+          var o = (mapa.otras || []).filter(function (x) { return x !== c.i; });
+          if (cb.checked) o.push(c.i);
+          mapa.otras = o; pintarImportar(filas, mapa, true);
+        });
+        return h('label', { class: 'chk-col' }, cb, h('span', { text: c.titulo + (c.campo && c.campo.toLowerCase() !== c.titulo.toLowerCase() ? ' · se guarda como ' + c.campo : '') }));
+      })) : null;
+    var nuevos = a.items.filter(function (it) { return !S.cat[it.codigo]; }).length, ya = a.items.length - nuevos;
+    var muestra = a.items.slice(0, 3).map(function (it) { return h('li', {}, h('div', { class: 'tx' }, h('b', { text: it.nombre }), h('small', { text: it.codigo + (it.precio ? ' · ' + plata(it.precio) : '') }))); });
+    var info = h('p', { class: 'mut', id: 'prog-cat', text: fmt(a.items.length) + ' productos: ' + fmt(nuevos) + ' nuevos y ' + fmt(ya) + ' que ya existen.' + (a.repetidas ? ' (' + fmt(a.repetidas) + ' repetidos en el archivo)' : '') + (a.descartadas ? ' (' + fmt(a.descartadas) + ' filas sin código o sin nombre, ignoradas)' : '') });
+    var go = h('button', { class: 'btn btn-p', type: 'button', text: 'Cargar ' + fmt(a.items.length) + ' productos', onclick: async function () {
+      go.disabled = true; cancelar.disabled = true;
+      try {
+        var existentes = S.cat;
+        await N.guardarProductos(S.empresa.id, a.items, existentes, function (n) { $('prog-cat').textContent = 'Guardando… ' + fmt(n) + ' de ' + fmt(a.items.length); });
+        S.cargandoCat = false; await cargarCatalogo();
+        var pares = a.items.filter(function (it) { return it.barras && S.cat[it.codigo] && !S.cat[it.barras]; }).map(function (it) { return { codigo: it.barras, producto_id: S.cat[it.codigo].id }; });
+        if (pares.length) { await N.guardarAlternos(S.empresa.id, pares); S.cargandoCat = false; await cargarCatalogo(); }
+        aviso('Catálogo cargado: ' + fmt(S.nCat) + ' productos.'); pintarEquipo();
+      } catch (e) { $('prog-cat').textContent = 'No se pudo guardar: ' + msgError(e); go.disabled = false; cancelar.disabled = false; }
+    } });
+    var guardara = (a.columnas || []).filter(function (c) { return elegidas.indexOf(c.i) >= 0; }).map(function (c) { return c.titulo; });
+    var resumen = h('p', { class: 'mut', id: 'cols-leidas', style: 'margin:0 0 8px' },
+      'Leí así: código «' + nombreCol('codigo') + '», nombre «' + nombreCol('nombre') + '»' + (a.cols.precio != null ? ', precio «' + nombreCol('precio') + '»' : '') + (a.cols.barras != null ? ', barras «' + nombreCol('barras') + '»' : '') + '.' +
+      (guardara.length ? ' También guardaré: ' + guardara.slice(0, 6).join(', ') + (guardara.length > 6 ? ' y ' + (guardara.length - 6) + ' más' : '') + '.' : ' No guardaré otras columnas.'));
+    var cambiar = h('button', { class: 'btn btn-s btn-c', type: 'button', id: 'b-cols', text: 'Cambiar columnas', onclick: function () { pintarImportar(filas, mapa, true); } });
+    caja.append.apply(caja, [info, resumen, abierto ? columnas : cambiar, abierto ? otrasUI : null, h('ul', { class: 'lista' }, muestra), go, cancelar].filter(Boolean));
+    prev.replaceChildren(caja);
   }
   /* El enlace lleva el código, así la persona entra con un solo toque */
   function enlaceCon(cod) { return location.origin + location.pathname + '?c=' + encodeURIComponent(cod); }
@@ -862,11 +908,22 @@
       'xl/worksheets/sheet1.xml': u8(X + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + cols + '<sheetData>' + hoja + '</sheetData></worksheet>')
     });
   }
-  function descargarExcel() {
+  async function descargarExcel() {
     if (!window.fflate) { aviso('No se pudo preparar el Excel. Recarga la app.'); return; }
     var datos = (S.tot || []).slice().sort(function (a, b) { return a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0; });
-    var filas = [['Código', 'Producto', 'Cantidad']].concat(datos.map(function (r) { var p = buscar(r.codigo); return [String(r.codigo), p ? (p.nombre || '') : '', Number(r.cantidad)]; }));
-    var bin = armarXlsx(filas, [18, 44, 12]);
+    /* los datos de cada producto (referencia, marca, columnas propias del cliente…) salen en el Excel si los tiene; si no hay red, sale lo básico */
+    var det = {};
+    try { (await N.productosDetalle(S.empresa.id)).forEach(function (p) { det[p.codigo] = p; }); } catch (e) { det = {}; }
+    var fijas = [['referencia', 'Referencia'], ['marca', 'Marca'], ['categoria', 'Categoría'], ['talla', 'Talla'], ['color', 'Color']].filter(function (c) {
+      return datos.some(function (r) { var d = det[r.codigo]; return d && d[c[0]]; });
+    });
+    var claves = [];
+    datos.forEach(function (r) { var d = det[r.codigo]; if (d && d.extras) Object.keys(d.extras).forEach(function (k) { if (claves.indexOf(k) < 0) claves.push(k); }); });
+    var filas = [['Código', 'Producto'].concat(fijas.map(function (c) { return c[1]; }), claves, ['Cantidad'])].concat(datos.map(function (r) {
+      var p = buscar(r.codigo), d = det[r.codigo] || {}, ex = d.extras || {};
+      return [String(r.codigo), p ? (p.nombre || '') : ''].concat(fijas.map(function (c) { return d[c[0]] || ''; }), claves.map(function (k) { return ex[k] == null ? '' : String(ex[k]); }), [Number(r.cantidad)]);
+    }));
+    var bin = armarXlsx(filas, [18, 44].concat(fijas.map(function () { return 16; }), claves.map(function () { return 18; }), [12]));
     var nombre = 'conteo-' + (S.totConteo ? S.totConteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.xlsx';
     var a = h('a', { href: URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: nombre });
     document.body.append(a); a.click(); a.remove();

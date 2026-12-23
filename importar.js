@@ -62,12 +62,20 @@
 
   function limpiar(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }
   var REGLAS = {
-    codigo: [/^codigo( del)?( producto)?$/, /^codigo( interno)?$/, /^sku$/, /^referencia interna$/],
-    nombre: [/^nombre/, /^descripcion/, /^producto$/],
+    codigo: [/^codigo( del)?( producto| articulo| item)?$/, /^cod( del)?( producto| articulo)?$/, /^codigo( interno)?$/, /^sku$/, /^referencia interna$/],
+    nombre: [/^nombre/, /^descripcion/, /^producto$/, /^articulo$/, /^item$/, /^detalle$/],
     referencia: [/^referencia( de fabrica)?$/],
-    precio: [/^precio( de)?( venta)?( 1)?$/, /^precio$/, /^valor( de)? venta$/],
-    barras: [/^codigo de barras$/, /^barras$/, /^ean$/]
+    precio: [/^precio( de)?( venta)?( 1)?$/, /^precio$/, /^valor( de)? venta$/, /^p ?v ?p$/],
+    barras: [/^codigo de barras$/, /^cod barras$/, /^barras$/, /^ean$/, /^upc$/],
+    categoria: [/^categoria/, /^linea$/, /^grupo$/, /^familia$/],
+    marca: [/^marca$/],
+    color: [/^color$/],
+    talla: [/^talla$/],
+    costo: [/^costo$/, /^costo (unitario|promedio)$/, /^precio (de )?costo$/]
   };
+  var CAMPOS = ['codigo', 'nombre', 'referencia', 'precio', 'barras', 'categoria', 'marca', 'color', 'talla', 'costo'];
+  var TEXTOS = { referencia: 80, categoria: 80, marca: 80, color: 40, talla: 40 };
+  function celda(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
   function detectar(cab) {
     var m = {}; var L = cab.map(limpiar);
     Object.keys(REGLAS).forEach(function (campo) {
@@ -90,24 +98,74 @@
     if (/^\d(\.\d+)?e\+\d+$/i.test(s)) { try { s = BigInt(Math.round(Number(s))).toString(); } catch (e) { } }
     return s.replace(/\s+/g, '');
   }
-  /* devuelve { ok, cols, items[], descartadas, repetidas, cabecera } */
-  function analizar(filas) {
-    var ini = -1, cols = null;
+  /* Fila del encabezado cuando no se reconocen las columnas: la que tiene más casillas llenas entre las primeras 15 (si empatan, la primera) */
+  function filaEncabezado(filas) {
+    var mejor = 0, max = 0;
     for (var i = 0; i < Math.min(filas.length, 15); i++) {
-      var m = detectar(filas[i] || []); if (m.codigo != null && m.nombre != null) { ini = i; cols = m; break; }
+      var n = (filas[i] || []).filter(function (x) { return celda(x) !== ''; }).length;
+      if (n > max) { max = n; mejor = i; }
     }
-    if (!cols) return { ok: false, cabecera: (filas[0] || []).map(function (x) { return String(x || '').replace(/\s+/g, ' ').trim(); }).filter(Boolean) };
+    return mejor;
+  }
+  function titulos(fila) { return (fila || []).map(celda); }
+  var PRINCIPALES = ['codigo', 'nombre', 'precio', 'barras'];
+  var CONOCIDOS = { referencia: 'Referencia', categoria: 'Categoría', marca: 'Marca', color: 'Color', talla: 'Talla', costo: 'Costo' };
+  /* analizar(filas)        -> reconoce las columnas por su nombre
+     analizar(filas, mapa)  -> usa lo elegido a mano: { ini, codigo, nombre, precio, barras, otras:[columnas a conservar] }
+     Las columnas que no son código, nombre, precio ni barras se conservan: las conocidas (referencia, marca, categoría, color, talla, costo)
+     van a su campo y cualquier otra va a "extras" con el título que tenga en el Excel del cliente.
+     devuelve { ok, ini, cols, cabecera, columnas[], otras[], items[], descartadas, repetidas } */
+  function analizar(filas, mapa) {
+    var ini = -1, cols = null;
+    if (mapa) {
+      ini = mapa.ini || 0; cols = {};
+      PRINCIPALES.forEach(function (k) { if (mapa[k] != null && mapa[k] !== '' && !isNaN(Number(mapa[k]))) cols[k] = Number(mapa[k]); });
+    } else {
+      for (var i = 0; i < Math.min(filas.length, 15); i++) {
+        var m = detectar(filas[i] || []); if (m.codigo != null && m.nombre != null) { ini = i; cols = m; break; }
+      }
+      if (!cols) {
+        ini = filaEncabezado(filas);
+        var pa = detectar(filas[ini] || []), parcial = {};
+        PRINCIPALES.forEach(function (k) { if (pa[k] != null) parcial[k] = pa[k]; });
+        return { ok: false, ini: ini, cols: parcial, cabecera: titulos(filas[ini]) };
+      }
+      var soloPrincipales = {}; PRINCIPALES.forEach(function (k) { if (cols[k] != null) soloPrincipales[k] = cols[k]; }); cols = soloPrincipales;
+    }
+    var cabecera = titulos(filas[ini]);
+    if (cols.codigo == null || cols.nombre == null || cols.codigo === cols.nombre) return { ok: false, ini: ini, cols: cols, cabecera: cabecera };
+
+    /* columnas que sobran: todas las que tienen título y no son principales; por defecto se conservan las que traen datos */
+    var usadas = PRINCIPALES.map(function (k) { return cols[k]; }).filter(function (x) { return x != null; });
+    var auto = detectar(filas[ini] || []), campoDe = {};
+    Object.keys(CONOCIDOS).forEach(function (k) { if (auto[k] != null && usadas.indexOf(auto[k]) < 0) campoDe[auto[k]] = k; });
+    var conDatos = {};
+    for (var r0 = ini + 1; r0 < Math.min(filas.length, ini + 3000); r0++) { var f0 = filas[r0] || []; for (var c0 = 0; c0 < cabecera.length; c0++) if (!conDatos[c0] && celda(f0[c0]) !== '') conDatos[c0] = true; }
+    var columnas = [];
+    cabecera.forEach(function (t, i) { if (t && usadas.indexOf(i) < 0 && conDatos[i]) columnas.push({ i: i, titulo: t, campo: campoDe[i] ? CONOCIDOS[campoDe[i]] : null }); });
+    var otras = (mapa && mapa.otras ? mapa.otras : columnas.map(function (c) { return c.i; })).filter(function (i) { return usadas.indexOf(i) < 0 && cabecera[i]; });
+    /* nombre de cada columna extra, sin repetir */
+    var clave = {}, vistas = {};
+    otras.forEach(function (i) { var n = cabecera[i].slice(0, 60), k = n, j = 2; while (vistas[k]) k = n + ' (' + (j++) + ')'; vistas[k] = true; clave[i] = k; });
+
     var vistos = {}, items = [], desc = 0, rep = 0;
     for (var r = ini + 1; r < filas.length; r++) {
-      var f = filas[r] || [], cod = codigoTxt(f[cols.codigo]), nom = String(f[cols.nombre] == null ? '' : f[cols.nombre]).replace(/\s+/g, ' ').trim();
+      var f = filas[r] || [], cod = codigoTxt(f[cols.codigo]), nom = celda(f[cols.nombre]);
       if (!cod || !nom) { if (cod || nom) desc++; continue; }
-      var it = { codigo: cod.slice(0, 60), nombre: nom.slice(0, 200) };
-      if (cols.referencia != null) { var rf = String(f[cols.referencia] == null ? '' : f[cols.referencia]).trim(); if (rf && !/^(n\/?a|na|0|-)$/i.test(rf)) it.referencia = rf.slice(0, 80); }
+      var it = { codigo: cod.slice(0, 60), nombre: nom.slice(0, 200) }, ex = null, nex = 0;
       if (cols.precio != null) { var pr = numero(f[cols.precio]); if (pr != null) it.precio = pr; }
       if (cols.barras != null) { var br = codigoTxt(f[cols.barras]); if (br && br !== it.codigo) it.barras = br.slice(0, 60); }
+      for (var q = 0; q < otras.length; q++) {
+        var i2 = otras[q], k2 = campoDe[i2];
+        if (k2 === 'costo') { var co = numero(f[i2]); if (co != null) it.costo = co; continue; }
+        var t2 = celda(f[i2]); if (!t2 || /^(n\/?a|na|-)$/i.test(t2)) continue;
+        if (k2) { if (!(k2 === 'referencia' && t2 === '0')) it[k2] = t2.slice(0, TEXTOS[k2]); }
+        else if (nex < 40) { ex = ex || {}; ex[clave[i2]] = t2.slice(0, 200); nex++; }
+      }
+      if (ex) it.extras = ex;
       if (vistos[cod] != null) { rep++; items[vistos[cod]] = it; } else { vistos[cod] = items.length; items.push(it); }
     }
-    return { ok: true, cols: cols, items: items, descartadas: desc, repetidas: rep };
+    return { ok: true, ini: ini, cols: cols, cabecera: cabecera, columnas: columnas, otras: otras, items: items, descartadas: desc, repetidas: rep };
   }
   window.Importar = { leerArchivo: leerArchivo, analizar: analizar, leerCSV: leerCSV, _leerXlsx: leerXlsx };
 })();

@@ -124,9 +124,15 @@
   }
   function catalogo(empId, progreso) {
     return Promise.all([
-      paginar(function () { return init().from('productos').select('id,codigo,nombre,precio,color,talla,variantes,estado,foto_path').eq('empresa_id', empId).order('codigo'); }, progreso),
+      paginar(function () { return init().from('productos').select('id,codigo,nombre,precio,color,talla,variantes,estado,foto_path,referencia,marca').eq('empresa_id', empId).order('codigo'); }, progreso),
       paginar(function () { return init().from('producto_codigos').select('codigo,producto_id').eq('empresa_id', empId).order('codigo'); })
     ]).then(function (r) { return { productos: r[0], alternos: r[1] }; });
+  }
+  /* Todos los datos de cada producto, para el Excel del administrador. Si la base aún no tiene "extras", se piden sin ellos. */
+  function productosDetalle(empId) {
+    var base = 'codigo,referencia,categoria,marca,color,talla';
+    var pedir = function (cols) { return paginar(function () { return init().from('productos').select(cols).eq('empresa_id', empId).order('codigo'); }); };
+    return pedir(base + ',extras').catch(function () { return pedir(base); });
   }
   function misLecturas(conteoId, uid) {
     return paginar(function () { return init().from('lecturas').select('id,codigo,cantidad').eq('conteo_id', conteoId).eq('user_id', uid).order('creado'); });
@@ -138,9 +144,11 @@
 
   /* ---------- catálogo: carga masiva desde Excel ---------- */
   async function guardarProductos(empId, items, existentes, progreso) {
+    /* datos opcionales del Excel: solo se envía lo que trae cada fila, así no se borra lo que ya existe */
+    var OPC = ['referencia', 'precio', 'categoria', 'marca', 'color', 'talla', 'costo', 'extras'];
     var grupos = {};
     items.forEach(function (it) {
-      var k = (existentes[it.codigo] ? 'e' : 'n') + (it.referencia != null ? 'r' : '-') + (it.precio != null ? 'p' : '-');
+      var k = (existentes[it.codigo] ? 'e' : 'n') + OPC.map(function (c) { return it[c] != null ? '1' : '0'; }).join('');
       (grupos[k] = grupos[k] || []).push(it);
     });
     var hechos = 0;
@@ -150,8 +158,7 @@
         var lote = lista.slice(i, i + 500).map(function (it) {
           var o = { empresa_id: empId, codigo: it.codigo, nombre: it.nombre };
           if (esNuevo) o.origen = 'siigo';
-          if (it.referencia != null) o.referencia = it.referencia;
-          if (it.precio != null) o.precio = it.precio;
+          OPC.forEach(function (c) { if (it[c] != null) o[c] = it[c]; });
           return o;
         });
         chk(await init().from('productos').upsert(lote, { onConflict: 'empresa_id,codigo' }));
@@ -271,7 +278,7 @@
     zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
     jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
     ultimoCerrado: ultimoCerrado, pausarConteo: pausarConteo, reanudarConteo: reanudarConteo, personasContando: personasContando, consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo, reservarCodigo: reservarCodigo, subirFoto: subirFoto, urlFoto: urlFoto,
-    catalogo: catalogo, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
+    catalogo: catalogo, productosDetalle: productosDetalle, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
     abrirCola: abrirCola, encolar: encolar, quitarDeCola: quitarDeCola, pendientes: pendientes, enviar: enviar,
     estado: estado, alCambiar: function (f) { oyentes.push(f); }, reintentarMalas: reintentarMalas, listaMalas: listaMalas,
     lget: lget, lset: lset
