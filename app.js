@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.16';
+  var VERSION = '0.17';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -658,7 +658,7 @@
   function tarjetaCatalogo() {
     var arch = h('input', { type: 'file', id: 'f-cat', accept: '.xlsx,.csv,.txt', hidden: true, onchange: elegirArchivoCat });
     return h('div', { class: 'card', id: 'card-cat' }, h('h3', { class: 'ic ic-catalogo', text: 'Subir mi inventario' }),
-      h('p', { class: 'mut', text: S.nCat ? 'Tienes ' + fmt(S.nCat) + ' productos en tu inventario. Si tienes más, súbelos: no se borra nada. Luego se cruza con el conteo físico.' : 'Sube el inventario que tienes. Luego se cruza con el conteo físico.' }),
+      h('p', { class: 'mut', text: S.nCat ? 'Tienes ' + fmt(S.nCat) + ' productos en tu inventario. Sube el inventario que tienes para luego cruzarlo con el conteo físico. No se borra nada.' : 'Sube el inventario que tienes para luego cruzarlo con el conteo físico.' }),
       h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Subir inventario', onclick: function () { arch.click(); } }),
       h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Ejemplo: una columna con el código y otra con el nombre de cada producto. Las demás columnas que tengas también se guardan.' }));
   }
