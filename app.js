@@ -2,7 +2,8 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.19';
+  var VERSION = '0.20';
+  var DEMO_MAX = 10;   // la demo permite hasta 10 productos (subidos y contados)
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fichas: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -58,6 +59,10 @@
     if (N.esRed(e)) return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.';
     if (/extras/i.test(m) && /schema cache|column/i.test(m)) return 'Falta un paso en la base de datos para guardar las columnas propias. Avisa a MaxConnect.';
     if (/crear_demo|schema cache|Could not find the function/i.test(m)) return 'La demo todavía no está lista. Avísale a quien te envió el enlace.';
+    if (/limite_demo_productos/.test(m)) return 'La demo permite hasta ' + DEMO_MAX + ' productos.';
+    if (/limite_demo_contados|limite_demo_lecturas/.test(m)) return 'La demo permite contar hasta ' + DEMO_MAX + ' productos distintos.';
+    if (/limite_demo_registros/.test(m)) return 'Eso no está disponible en la demo.';
+    if (/demo_llena/.test(m)) return 'La demo está llena por ahora. Inténtalo más tarde.';
     if (/codigo_invalido/.test(m)) return 'Ese código no existe o ya venció. Pídele uno nuevo al administrador.';
     if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos.';
     if (/anonymous/i.test(m) && /disabled|not allowed/i.test(m)) return 'El administrador debe activar "Allow anonymous sign-ins" en Supabase.';
@@ -316,6 +321,11 @@
       try { (await N.misLecturas(S.conteo.id, S.ctx.user.id)).forEach(function (r) { S.propios[r.codigo] = (S.propios[r.codigo] || 0) + r.cantidad; }); } catch (e) { }
     }
     N.pendientes().forEach(function (f) { if (f.conteo_id === S.conteo.id) S.propios[f.codigo] = (S.propios[f.codigo] || 0) + f.cantidad; });
+    S.demoNet = {};
+    if (S.demo) {
+      if (!sinRed) { try { (await N.contadosEmpresa(S.empresa.id)).forEach(function (r) { S.demoNet[r.codigo] = (S.demoNet[r.codigo] || 0) + r.cantidad; }); } catch (e) { } }
+      N.pendientes().forEach(function (f) { S.demoNet[f.codigo] = (S.demoNet[f.codigo] || 0) + f.cantidad; });
+    }
     pintarTu();
   }
   async function cargarCatalogo() {
@@ -458,15 +468,25 @@
         it.anulado ? null : h('button', { class: 'x', 'aria-label': 'Deshacer', text: '✕', onclick: function () { deshacer(it); } }));
     }));
   }
+  /* Demo: solo se pueden contar hasta 10 productos distintos */
+  function demoLleno(cod) {
+    if (!S.demo || !S.demoNet) return false;
+    if ((S.demoNet[cod] || 0) !== 0) return false;
+    return Object.keys(S.demoNet).filter(function (k) { return S.demoNet[k] !== 0; }).length >= DEMO_MAX;
+  }
+  function avisoDemoLleno() { aviso('La demo permite contar hasta ' + DEMO_MAX + ' productos. Para contar más, pide la versión completa.'); }
   function sumar(raw, cant, manual, nuevoCodigo, deCamara) {
     if (S.pend && !deCamara) { guardarPendiente(); cant = 1; }
     if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); return false; }
     var cod = norm(raw); if (!cod) return false;
     var p = buscar(raw);
+    if (demoLleno(p ? p.codigo : cod)) { avisoDemoLleno(); return false; }
+    if (S.demo && !p && (S.foto || nuevoCodigo) && (S.nCat || 0) >= DEMO_MAX) { aviso('La demo permite hasta ' + DEMO_MAX + ' productos.'); return false; }
     var fila = { id: N.uuid(), empresa_id: S.empresa.id, conteo_id: S.conteo.id, zona_id: S.zonaId || null, producto_id: p ? p.id : null,
       codigo: p ? p.codigo : cod, leido: (nuevoCodigo ? 'nuevo:' : manual ? 'manual:' : '') + String(raw).slice(0, 110), cantidad: cant, dispositivo: dispositivo(), creado: new Date().toISOString() };
     N.encolar(fila);
     S.propios[fila.codigo] = (S.propios[fila.codigo] || 0) + cant;
+    if (S.demo && S.demoNet) S.demoNet[fila.codigo] = (S.demoNet[fila.codigo] || 0) + cant;
     var item = { id: fila.id, pid: p ? p.id : null, codigo: fila.codigo, nombre: p ? (p.nombre || 'Producto nuevo') : null, precio: p ? p.precio : null, detalle: detalleDe(p), cant: cant, t: fila.creado, anulado: false, fila: fila,
       fotoPath: p ? p.foto_path : null, nuevoCodigo: !!nuevoCodigo };
     /* Paso 1: si hay foto lista, se queda con este producto (o se crea si no existía) */
@@ -515,7 +535,9 @@
     var cod = norm(txt);
     if (!cod) { L.reanudar(); return; }
     if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); L.reanudar(); return; }
-    S.pend = { raw: txt, cod: cod, p: buscar(txt) };
+    var pr = buscar(txt);
+    if (demoLleno(pr ? pr.codigo : cod)) { avisoDemoLleno(); L.reanudar(); return; }
+    S.pend = { raw: txt, cod: cod, p: pr };
     pintarPendiente(); pintarBotonCamara(); avisoLectura(!!S.pend.p);
     try { var rr = $('res'); if (rr && rr.scrollIntoView) rr.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { }
     clearTimeout(S.timerCam);
@@ -544,6 +566,7 @@
         codigo: it.fila.codigo, leido: 'deshacer', cantidad: -it.cant, dispositivo: it.fila.dispositivo, creado: new Date().toISOString() });
     }
     S.propios[it.codigo] = (S.propios[it.codigo] || 0) - it.cant;
+    if (S.demo && S.demoNet) S.demoNet[it.codigo] = (S.demoNet[it.codigo] || 0) - it.cant;
     pintarUltimos(); pintarTu(); aviso('Deshecho: ' + (it.nombre || it.codigo));
   }
   async function activarCamara() {
@@ -580,6 +603,7 @@
   /* Producto sin etiqueta: Ordena le asigna el siguiente código de la numeración */
   async function sinCodigo() {
     if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); return; }
+    if (S.demo && (S.nCat || 0) >= DEMO_MAX) { aviso('La demo permite hasta ' + DEMO_MAX + ' productos.'); return; }
     if (!(await confirmar({ titulo: '¿Este producto no tiene código de barras ni QR?', texto: 'Ordena le dará un código nuevo para poder contarlo.', si: 'Sí, generar código' }))) return;
     preparaAudio();
     try {
@@ -699,7 +723,8 @@
     return h('div', { class: 'card', id: 'card-cat' }, h('h3', { class: 'ic ic-catalogo', text: 'Subir mi inventario' }),
       h('p', { class: 'mut', text: S.nCat ? 'Tienes ' + fmt(S.nCat) + ' productos en tu inventario. Sube el inventario que tienes para luego cruzarlo con el conteo físico. No se borra nada.' : 'Sube el inventario que tienes para luego cruzarlo con el conteo físico.' }),
       h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Subir inventario', onclick: function () { arch.click(); } }),
-      h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Ejemplo: una columna con el código y otra con el nombre de cada producto. Las demás columnas que tengas también se guardan.' }));
+      h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Ejemplo: una columna con el código y otra con el nombre de cada producto. Las demás columnas que tengas también se guardan.' }),
+      S.demo ? h('p', { class: 'mut', style: 'margin:6px 0 0;font-size:13px', text: 'En la demo puedes subir hasta ' + DEMO_MAX + ' productos.' }) : null);
   }
   async function elegirArchivoCat(ev) {
     var f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
@@ -712,7 +737,12 @@
   }
   /* Vista previa de un Excel: muestra qué columna entendió para cada dato y deja cambiarla */
   function pintarImportar(filas, mapa, abierto) {
-    var prev = $('prev-cat'), a = window.Importar.analizar(filas, mapa), cab = a.cabecera || [];
+    var prev = $('prev-cat'), a = window.Importar.analizar(filas, mapa), cab = a.cabecera || [], recortados = 0;
+    if (S.demo && a.ok) {   // demo: solo caben DEMO_MAX productos en total
+      var cupo = Math.max(0, DEMO_MAX - (S.nCat || 0)), usados = 0;
+      var caben = a.items.filter(function (it) { return S.cat[it.codigo] ? true : usados++ < cupo; });
+      recortados = a.items.length - caben.length; a.items = caben;
+    }
     if (a.ok && !mapa.otras) mapa.otras = (a.columnas || []).map(function (c) { return c.i; });
     var cancelar = h('button', { class: 'btn btn-s', type: 'button', text: 'Cancelar', onclick: function () { prev.replaceChildren(); } });
     var lista = function (campo, etiqueta, opcional) {
@@ -727,7 +757,7 @@
     var caja = h('div', { class: 'card', style: 'background:var(--soft);margin:8px 0 0' });
     var falla = null;
     if (!a.ok) falla = (mapa.codigo != null && mapa.nombre != null) ? 'El código y el nombre deben ser columnas distintas.' : 'No supe cuáles columnas son el código y el nombre. Elígelas aquí abajo.';
-    else if (!a.items.length) falla = 'El archivo no tiene productos con código y nombre. Revisa las columnas.';
+    else if (!a.items.length) falla = recortados ? 'La demo ya tiene ' + DEMO_MAX + ' productos, que es lo máximo.' : 'El archivo no tiene productos con código y nombre. Revisa las columnas.';
     if (falla) { caja.append(h('div', { class: 'aviso mal', text: falla }), columnas, cancelar); prev.replaceChildren(caja); return; }
 
     /* otras columnas del archivo: se conservan las marcadas (referencia, marca, color… o cualquiera que use el cliente) */
@@ -745,7 +775,7 @@
       })) : null;
     var nuevos = a.items.filter(function (it) { return !S.cat[it.codigo]; }).length, ya = a.items.length - nuevos;
     var muestra = a.items.slice(0, 3).map(function (it) { return h('li', {}, h('div', { class: 'tx' }, h('b', { text: it.nombre }), h('small', { text: it.codigo + (it.precio ? ' · ' + plata(it.precio) : '') }))); });
-    var info = h('p', { class: 'mut', id: 'prog-cat', text: fmt(a.items.length) + ' productos: ' + fmt(nuevos) + ' nuevos y ' + fmt(ya) + ' que ya existen.' + (a.repetidas ? ' (' + fmt(a.repetidas) + ' repetidos en el archivo)' : '') + (a.descartadas ? ' (' + fmt(a.descartadas) + ' filas sin código o sin nombre, ignoradas)' : '') });
+    var info = h('p', { class: 'mut', id: 'prog-cat', text: fmt(a.items.length) + ' productos: ' + fmt(nuevos) + ' nuevos y ' + fmt(ya) + ' que ya existen.' + (a.repetidas ? ' (' + fmt(a.repetidas) + ' repetidos en el archivo)' : '') + (a.descartadas ? ' (' + fmt(a.descartadas) + ' filas sin código o sin nombre, ignoradas)' : '') + (recortados ? ' Es una demo: solo se cargan ' + DEMO_MAX + ' productos, los primeros del archivo.' : '') });
     var go = h('button', { class: 'btn btn-p', type: 'button', text: 'Cargar ' + fmt(a.items.length) + ' productos', onclick: async function () {
       go.disabled = true; cancelar.disabled = true;
       try {

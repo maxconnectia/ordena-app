@@ -143,6 +143,10 @@
   function misLecturas(conteoId, uid) {
     return paginar(function () { return init().from('lecturas').select('id,codigo,cantidad').eq('conteo_id', conteoId).eq('user_id', uid).order('creado'); });
   }
+  /* Todas las lecturas de la empresa (solo para la demo, que es chica) */
+  function contadosEmpresa(empId) {
+    return paginar(function () { return init().from('lecturas').select('id,codigo,cantidad').eq('empresa_id', empId).order('creado'); });
+  }
   function totales(conteoId) {
     return paginar(function () { return init().from('conteo_totales').select('codigo,cantidad,lecturas,personas,ultima').eq('conteo_id', conteoId).order('codigo'); });
   }
@@ -284,7 +288,7 @@
     zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
     jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
     ultimoCerrado: ultimoCerrado, pausarConteo: pausarConteo, reanudarConteo: reanudarConteo, personasContando: personasContando, consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo, reservarCodigo: reservarCodigo, subirFoto: subirFoto, urlFoto: urlFoto,
-    catalogo: catalogo, productosDetalle: productosDetalle, fichaProducto: fichaProducto, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
+    catalogo: catalogo, productosDetalle: productosDetalle, fichaProducto: fichaProducto, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, contadosEmpresa: contadosEmpresa, totales: totales,
     abrirCola: abrirCola, encolar: encolar, quitarDeCola: quitarDeCola, pendientes: pendientes, enviar: enviar,
     estado: estado, alCambiar: function (f) { oyentes.push(f); }, reintentarMalas: reintentarMalas, listaMalas: listaMalas,
     lget: lget, lset: lset
