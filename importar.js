@@ -108,6 +108,14 @@
     return mejor;
   }
   function titulos(fila) { return (fila || []).map(celda); }
+  /* Si el archivo no tiene una columna de código, el código es lo que se escanea: el código de barras (o, si tampoco hay, la referencia) */
+  function conCodigo(m) {
+    if (m.codigo == null && m.nombre != null) {
+      if (m.barras != null) { m.codigo = m.barras; m.barras = null; }
+      else if (m.referencia != null) { m.codigo = m.referencia; m.referencia = null; }
+    }
+    return m;
+  }
   var PRINCIPALES = ['codigo', 'nombre', 'precio', 'barras'];
   var CONOCIDOS = { referencia: 'Referencia', categoria: 'Categoría', marca: 'Marca', color: 'Color', talla: 'Talla', costo: 'Costo' };
   /* analizar(filas)        -> reconoce las columnas por su nombre
@@ -122,11 +130,11 @@
       PRINCIPALES.forEach(function (k) { if (mapa[k] != null && mapa[k] !== '' && !isNaN(Number(mapa[k]))) cols[k] = Number(mapa[k]); });
     } else {
       for (var i = 0; i < Math.min(filas.length, 15); i++) {
-        var m = detectar(filas[i] || []); if (m.codigo != null && m.nombre != null) { ini = i; cols = m; break; }
+        var m = conCodigo(detectar(filas[i] || [])); if (m.codigo != null && m.nombre != null) { ini = i; cols = m; break; }
       }
       if (!cols) {
         ini = filaEncabezado(filas);
-        var pa = detectar(filas[ini] || []), parcial = {};
+        var pa = conCodigo(detectar(filas[ini] || [])), parcial = {};
         PRINCIPALES.forEach(function (k) { if (pa[k] != null) parcial[k] = pa[k]; });
         return { ok: false, ini: ini, cols: parcial, cabecera: titulos(filas[ini]) };
       }

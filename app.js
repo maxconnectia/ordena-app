@@ -2,9 +2,9 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.17';
+  var VERSION = '0.18';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
-    propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
+    propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fichas: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
 
   /* ---------- utilidades ---------- */
@@ -397,15 +397,32 @@
     if (!item) { r.replaceChildren(h('p', { class: 'mut', text: 'Aquí aparecerá el producto que escanees.' })); return; }
     var url = item.fotoUrl || (item.fotoPath && S.urls[item.fotoPath]) || null;
     if (!url && item.fotoPath && !S.urls[item.fotoPath]) pedirFoto(item);
+    pedirFicha(item);
     r.classList.toggle('por-guardar', !!item.pendiente);
     r.replaceChildren.apply(r, [
       h('div', { class: 't' }, url ? h('img', { class: 'res-foto', src: url, alt: '' }) : null, h('span', { class: 'n', text: item.nombre || 'Sin ficha' }), h('span', { class: 'q', text: (item.cant > 0 ? '+' : '') + item.cant })),
       h('div', { class: 't' }, h('span', { class: 'c', text: item.codigo }), item.etiqueta ? h('span', { class: 'tag ok', text: item.etiqueta }) : item.nombre ? h('span', { class: 'mut', text: plata(item.precio) }) : h('span', { class: 'tag', text: 'No está en el catálogo' })),
       item.detalle ? h('div', { class: 'mut', text: item.detalle }) : null,
+      fichaTxt(item) ? h('div', { class: 'mut', text: fichaTxt(item) }) : null,
       item.nuevoCodigo ? h('div', { class: 'aviso', text: 'Código nuevo generado por Ordena. Anótalo en el producto para no contarlo dos veces.' }) : null,
       item.pendiente ? h('div', { class: 'aviso-g', text: 'Elige cuántas unidades hay con − y +. Luego toca «Guardar y escanear otro».' }) : h('div', { class: 'mut', text: 'Tú llevas ' + fmt(S.propios[item.codigo] || 0) + ' de este producto' }),
       item.pendiente ? h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Solo guardar', onclick: function () { guardarPendiente(); } }) : null
     ].filter(Boolean));
+  }
+  /* Las demás columnas que el cliente subió (categoría, cantidad, proveedor…) se piden al reconocer el producto y se muestran en la tarjeta */
+  function fichaTxt(item) {
+    var f = item && item.pid ? S.fichas[item.pid] : null; if (!f) return '';
+    var partes = []; if (f.categoria) partes.push(f.categoria);
+    var ex = f.extras || {}; Object.keys(ex).slice(0, 8).forEach(function (k) { if (ex[k] !== '' && ex[k] != null) partes.push(k + ': ' + ex[k]); });
+    var t = partes.join(' · '); return t.length > 180 ? t.slice(0, 177) + '…' : t;
+  }
+  function pedirFicha(item) {
+    if (!item || !item.pid || S.fichas[item.pid] !== undefined) return;
+    S.fichas[item.pid] = null;
+    N.fichaProducto(item.pid).then(function (f) {
+      S.fichas[item.pid] = f || {};
+      if (S.resItem && S.resItem.pid === item.pid) { if (S.resItem.pendiente && S.pend) pintarPendiente(); else pintarResultado(S.resItem); }
+    }).catch(function () { delete S.fichas[item.pid]; });
   }
   function pedirFoto(item) {
     S.urls[item.fotoPath] = S.urls[item.fotoPath] || null;
@@ -429,7 +446,7 @@
       codigo: p ? p.codigo : cod, leido: (nuevoCodigo ? 'nuevo:' : manual ? 'manual:' : '') + String(raw).slice(0, 110), cantidad: cant, dispositivo: dispositivo(), creado: new Date().toISOString() };
     N.encolar(fila);
     S.propios[fila.codigo] = (S.propios[fila.codigo] || 0) + cant;
-    var item = { id: fila.id, codigo: fila.codigo, nombre: p ? (p.nombre || 'Producto nuevo') : null, precio: p ? p.precio : null, detalle: detalleDe(p), cant: cant, t: fila.creado, anulado: false, fila: fila,
+    var item = { id: fila.id, pid: p ? p.id : null, codigo: fila.codigo, nombre: p ? (p.nombre || 'Producto nuevo') : null, precio: p ? p.precio : null, detalle: detalleDe(p), cant: cant, t: fila.creado, anulado: false, fila: fila,
       fotoPath: p ? p.foto_path : null, nuevoCodigo: !!nuevoCodigo };
     /* Paso 1: si hay foto lista, se queda con este producto (o se crea si no existía) */
     var foto = S.foto;
@@ -462,7 +479,7 @@
   }
   function pintarPendiente() {
     var pe = S.pend; if (!pe) return;
-    pintarResultado({ pendiente: true, codigo: pe.p ? pe.p.codigo : pe.cod, nombre: pe.p ? (pe.p.nombre || 'Producto nuevo') : null, precio: pe.p ? pe.p.precio : null, detalle: detalleDe(pe.p), cant: S.qty, fotoPath: pe.p ? pe.p.foto_path : null });
+    pintarResultado({ pendiente: true, codigo: pe.p ? pe.p.codigo : pe.cod, nombre: pe.p ? (pe.p.nombre || 'Producto nuevo') : null, precio: pe.p ? pe.p.precio : null, pid: pe.p ? pe.p.id : null, detalle: detalleDe(pe.p), cant: S.qty, fotoPath: pe.p ? pe.p.foto_path : null });
   }
   function pintarBotonCamara() {
     var b = $('b-cam'), c = document.querySelector('.camara'); if (!b) return;
@@ -617,11 +634,12 @@
   function tarjetaDemo() {
     return h('div', { class: 'card demo-card', id: 'card-demo' },
       h('h3', { text: 'Estás en una demo' }),
-      h('p', { class: 'mut', text: 'Es una tienda de prueba. Haz estos 3 pasos:' }),
+      h('p', { class: 'mut', text: 'Es una tienda de prueba. Sigue estos pasos:' }),
       h('ol', { class: 'pasos-demo' },
-        h('li', {}, h('span', {}, 'En ', h('b', { text: '«Personas que cuentan»' }), ', crea un código y compártelo por WhatsApp a quienes van a contar.')),
-        h('li', {}, h('span', {}, 'Toca ', h('b', { text: '«Iniciar conteo»' }), ' para escanear códigos de barras e ingresar productos.')),
-        h('li', {}, h('span', {}, 'Mira cómo va el conteo tocando ', h('b', { text: '«Ver totales»' }), '.'))));
+        h('li', {}, h('span', {}, 'Con tus productos de verdad, haz en Excel una lista de ', h('b', { text: '10 productos' }), ' como la llenas normalmente: código, nombre, precio, cantidad…')),
+        h('li', {}, h('span', {}, 'En ', h('b', { text: '«Subir mi inventario»' }), ', sube ese archivo.')),
+        h('li', {}, h('span', {}, 'Toca ', h('b', { text: '«Iniciar conteo»' }), ' y escanea la etiqueta o el código de barras de esos productos. Ahí aparece su información.')),
+        h('li', {}, h('span', {}, 'Mira lo contado en ', h('b', { text: '«Ver totales»' }), '.'))));
   }
   function hoyTxt() { return new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }); }
   function tarjetaConteo() {

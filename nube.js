@@ -134,6 +134,12 @@
     var pedir = function (cols) { return paginar(function () { return init().from('productos').select(cols).eq('empresa_id', empId).order('codigo'); }); };
     return pedir(base + ',extras').catch(function () { return pedir(base); });
   }
+  /* Lo que el cliente guardó de un producto además del nombre y el precio. Si la base aún no tiene "extras", devuelve solo la categoría. */
+  async function fichaProducto(id) {
+    var r = await init().from('productos').select('categoria,extras').eq('id', id).maybeSingle();
+    if (r.error) { r = await init().from('productos').select('categoria').eq('id', id).maybeSingle(); }
+    return r.error ? null : (r.data || null);
+  }
   function misLecturas(conteoId, uid) {
     return paginar(function () { return init().from('lecturas').select('id,codigo,cantidad').eq('conteo_id', conteoId).eq('user_id', uid).order('creado'); });
   }
@@ -278,7 +284,7 @@
     zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
     jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
     ultimoCerrado: ultimoCerrado, pausarConteo: pausarConteo, reanudarConteo: reanudarConteo, personasContando: personasContando, consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo, reservarCodigo: reservarCodigo, subirFoto: subirFoto, urlFoto: urlFoto,
-    catalogo: catalogo, productosDetalle: productosDetalle, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
+    catalogo: catalogo, productosDetalle: productosDetalle, fichaProducto: fichaProducto, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, totales: totales,
     abrirCola: abrirCola, encolar: encolar, quitarDeCola: quitarDeCola, pendientes: pendientes, enviar: enviar,
     estado: estado, alCambiar: function (f) { oyentes.push(f); }, reintentarMalas: reintentarMalas, listaMalas: listaMalas,
     lget: lget, lset: lset
