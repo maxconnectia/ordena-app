@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.13';
+  var VERSION = '0.14';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -184,6 +184,7 @@
   }
   async function salirYa() { await N.salir(); S.ctx = null; pantallaInicio(); }
   async function pedirSalir() {
+    guardarPendiente();
     var e = N.estado(), ojo = '';
     if (e.pendientes || e.malas) ojo = 'Tienes ' + (e.pendientes + e.malas) + ' lecturas sin enviar. Si sales ahora se pierden.';
     else if (S.fotosPend) ojo = 'Tienes ' + textoFotos() + '. Espera a que se suban antes de salir.';
@@ -224,7 +225,7 @@
     S.ctx = ctx; S.empresa = ctx.empresa; S.sede = ctx.sede; S.admin = ctx.rol === 'admin'; S.demo = /\s[·\-]\s*demo$/i.test(String((ctx.empresa && ctx.empresa.nombre) || ''));
     S.propios = {}; S.ultimos = []; S.conteo = null; S.zonas = []; S.tab = S.admin ? 'equipo' : 'contar';
     S.zonaId = N.lget('ordena.zona.' + ctx.user.id, null);
-    N.abrirCola(ctx.user.id); S.foto = null; S.resItem = null; F.activar(ctx.empresa.id); contarFotos();
+    N.abrirCola(ctx.user.id); S.foto = null; S.resItem = null; S.pend = null; clearTimeout(S.timerCam); F.activar(ctx.empresa.id); contarFotos();
     $('sub').textContent = (S.empresa.nombre || '') + (S.sede && S.sede.nombre && S.sede.nombre.trim().toLowerCase() !== 'principal' ? ' · ' + S.sede.nombre : '');
     $('top').hidden = false; $('sync').hidden = false; $('btn-salir').hidden = false; $('nav').hidden = !S.admin;
     raiz.replaceChildren(construirContar(), h('section', { id: 'p-equipo', hidden: true }), h('section', { id: 'p-totales', hidden: true }));
@@ -388,23 +389,25 @@
     var u = 0, p = 0; Object.keys(S.propios).forEach(function (k) { if (S.propios[k]) { u += S.propios[k]; p++; } });
     e.replaceChildren(h('span', { text: 'Contado por ti' }), h('span', { text: fmt(u) + (u === 1 ? ' producto · ' : ' productos · ') + fmt(p) + (p === 1 ? ' referencia' : ' referencias') }));
   }
-  function pintarQty() { $('qty').textContent = S.qty; }
+  function pintarQty() { $('qty').textContent = S.qty; if (S.pend) pintarPendiente(); }
   function pintarResultado(item) {
     var r = $('res'); if (!r) return;
     S.resItem = item;
     if (!item) { r.replaceChildren(h('p', { class: 'mut', text: 'Aquí aparecerá el producto que escanees.' })); return; }
     var url = item.fotoUrl || (item.fotoPath && S.urls[item.fotoPath]) || null;
     if (!url && item.fotoPath && !S.urls[item.fotoPath]) pedirFoto(item);
+    r.classList.toggle('por-guardar', !!item.pendiente);
     r.replaceChildren.apply(r, [
       h('div', { class: 't' }, url ? h('img', { class: 'res-foto', src: url, alt: '' }) : null, h('span', { class: 'n', text: item.nombre || 'Sin ficha' }), h('span', { class: 'q', text: (item.cant > 0 ? '+' : '') + item.cant })),
       h('div', { class: 't' }, h('span', { class: 'c', text: item.codigo }), item.etiqueta ? h('span', { class: 'tag ok', text: item.etiqueta }) : item.nombre ? h('span', { class: 'mut', text: plata(item.precio) }) : h('span', { class: 'tag', text: 'No está en el catálogo' })),
       item.nuevoCodigo ? h('div', { class: 'aviso', text: 'Código nuevo generado por Ordena. Anótalo en el producto para no contarlo dos veces.' }) : null,
-      h('div', { class: 'mut', text: 'Tú llevas ' + fmt(S.propios[item.codigo] || 0) + ' de este producto' })
+      item.pendiente ? h('div', { class: 'aviso-g', text: 'Elige cuántas unidades hay con − y +. Luego toca «Guardar y escanear otro».' }) : h('div', { class: 'mut', text: 'Tú llevas ' + fmt(S.propios[item.codigo] || 0) + ' de este producto' }),
+      item.pendiente ? h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Solo guardar', onclick: function () { guardarPendiente(); } }) : null
     ].filter(Boolean));
   }
   function pedirFoto(item) {
     S.urls[item.fotoPath] = S.urls[item.fotoPath] || null;
-    N.urlFoto(item.fotoPath).then(function (u) { if (!u) return; S.urls[item.fotoPath] = u; if (S.resItem === item) pintarResultado(item); }).catch(function () { delete S.urls[item.fotoPath]; });
+    N.urlFoto(item.fotoPath).then(function (u) { if (!u) return; S.urls[item.fotoPath] = u; if (S.resItem === item) pintarResultado(item); else if (item.pendiente && S.pend) pintarPendiente(); }).catch(function () { delete S.urls[item.fotoPath]; });
   }
   function pintarUltimos() {
     var u = $('ultimos'); if (!u) return;
@@ -415,7 +418,8 @@
         it.anulado ? null : h('button', { class: 'x', 'aria-label': 'Deshacer', text: '✕', onclick: function () { deshacer(it); } }));
     }));
   }
-  function sumar(raw, cant, manual, nuevoCodigo) {
+  function sumar(raw, cant, manual, nuevoCodigo, deCamara) {
+    if (S.pend && !deCamara) { guardarPendiente(); cant = 1; }
     if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); return false; }
     var cod = norm(raw); if (!cod) return false;
     var p = buscar(raw);
@@ -439,10 +443,52 @@
     }
     S.ultimos.unshift(item); if (S.ultimos.length > 60) S.ultimos.pop();
     pintarResultado(item); pintarUltimos(); pintarTu();
-    var f = $('flash'); if (f) { f.className = 'flash on' + (p ? '' : ' mal'); setTimeout(function () { f.className = 'flash'; }, 420); }
-    pitar(!!p);
+    if (!deCamara) { avisoLectura(!!p); }
     if (S.qty !== 1) { S.qty = 1; pintarQty(); }
     return true;
+  }
+  function avisoLectura(conFicha) {
+    var f = $('flash'); if (f) { f.className = 'flash on' + (conFicha ? '' : ' mal'); setTimeout(function () { f.className = 'flash'; }, 420); }
+    pitar(conFicha);
+  }
+  /* ---------- Cámara: una lectura por vez ----------
+     Al leer un código la cámara se congela y queda "por guardar". La persona elige la cantidad y toca el botón de la cámara. */
+  function pintarPendiente() {
+    var pe = S.pend; if (!pe) return;
+    pintarResultado({ pendiente: true, codigo: pe.p ? pe.p.codigo : pe.cod, nombre: pe.p ? (pe.p.nombre || 'Producto nuevo') : null, precio: pe.p ? pe.p.precio : null, cant: S.qty, fotoPath: pe.p ? pe.p.foto_path : null });
+  }
+  function pintarBotonCamara() {
+    var b = $('b-cam'), c = document.querySelector('.camara'); if (!b) return;
+    var pausada = !!(S.pend || L.pausado());
+    if (c) c.classList.toggle('pausada', pausada);
+    if (S.pend) { b.hidden = false; b.disabled = false; b.textContent = 'Guardar y escanear otro'; }
+    else if (L.pausado()) { b.hidden = false; b.disabled = false; b.textContent = 'Escanear otro'; }
+    else if (L.activo()) { b.hidden = true; }
+    else { b.hidden = false; b.disabled = false; b.textContent = 'Activar cámara'; }
+  }
+  function lecturaCamara(txt) {
+    var cod = norm(txt);
+    if (!cod) { L.reanudar(); return; }
+    if (!contando()) { aviso(enPausa() ? 'La jornada está finalizada. No se puede contar.' : 'El conteo no está iniciado.'); L.reanudar(); return; }
+    S.pend = { raw: txt, cod: cod, p: buscar(txt) };
+    pintarPendiente(); pintarBotonCamara(); avisoLectura(!!S.pend.p);
+    try { var rr = $('res'); if (rr && rr.scrollIntoView) rr.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { }
+    clearTimeout(S.timerCam);
+    /* si nadie toca nada por 2 minutos, se apaga la cámara para ahorrar batería (el botón la vuelve a abrir) */
+    S.timerCam = setTimeout(function () { if (L.pausado()) { L.detener(); pintarBotonCamara(); } }, 120000);
+  }
+  function guardarPendiente() {
+    var pe = S.pend; if (!pe) return false;
+    S.pend = null; clearTimeout(S.timerCam);
+    var ok = sumar(pe.raw, S.qty, false, false, true);
+    pintarBotonCamara();
+    return ok;
+  }
+  async function botonCamara() {
+    preparaAudio();
+    guardarPendiente();
+    if (L.pausado() && await L.reanudar()) { clearTimeout(S.timerCam); pintarBotonCamara(); return; }
+    activarCamara();
   }
   function deshacer(it) {
     if (it.anulado) return;
@@ -459,8 +505,8 @@
     preparaAudio();
     var b = $('b-cam'); b.disabled = true; b.textContent = 'Abriendo cámara…';
     try {
-      await L.iniciar($('video'), function (txt) { sumar(txt, S.qty, false); });
-      S.camaraQuerida = true; b.hidden = true; $('b-luz').hidden = !L.puedeLinterna();
+      await L.iniciar($('video'), lecturaCamara);
+      S.camaraQuerida = true; pintarBotonCamara(); $('b-luz').hidden = !L.puedeLinterna();
     } catch (e) {
       b.disabled = false; b.textContent = 'Activar cámara';
       aviso(e && e.message === 'permiso' ? 'Permite el uso de la cámara en tu navegador.' : 'No se pudo abrir la cámara. Puedes escribir el código.');
@@ -513,9 +559,9 @@
           h('div', { class: 'paso-t' }, h('span', { class: 'num', text: '1' }), h('div', {}, h('b', { text: 'Foto del producto' }), h('small', { text: 'Para el catálogo. Es opcional.' }))),
           h('div', { id: 'foto-zona' }),
           h('input', { type: 'file', id: 'f-foto', accept: 'image/*', capture: 'environment', hidden: true, onchange: elegirFoto })),
-        h('div', { class: 'paso-t' }, h('span', { class: 'num', text: '2' }), h('div', {}, h('b', { text: 'Escanea el código de barras o QR' }), h('small', { text: 'Está en la etiqueta o atrás del producto.' }))),
+        h('div', { class: 'paso-t' }, h('span', { class: 'num', text: '2' }), h('div', {}, h('b', { text: 'Escanea el código de barras o QR' }), h('small', { text: 'Lee de a uno. Está en la etiqueta o atrás del producto.' }))),
         h('div', { class: 'camara' }, h('video', { id: 'video', playsinline: true, muted: true }), h('div', { class: 'mira' }), h('div', { class: 'flash', id: 'flash' }),
-          h('button', { class: 'btn btn-p', id: 'b-cam', type: 'button', text: 'Activar cámara', onclick: activarCamara }),
+          h('button', { class: 'btn btn-p', id: 'b-cam', type: 'button', text: 'Activar cámara', onclick: botonCamara }),
           h('button', { class: 'btn btn-s luz', id: 'b-luz', type: 'button', hidden: true, text: 'Linterna', onclick: async function () { S.luz = !S.luz; var ok = await L.linterna(S.luz); if (!ok) { S.luz = false; aviso('Este celular no permite la linterna.'); } } })),
         h('div', { class: 'cant', style: 'margin:10px 0' }, h('span', { style: 'font-weight:700', text: '¿Cuántas unidades hay?' }),
           h('div', { class: 'step' }, h('button', { type: 'button', 'aria-label': 'Menos', text: '−', onclick: function () { S.qty = Math.max(1, S.qty - 1); pintarQty(); } }), qty,
@@ -545,8 +591,8 @@
   function irTab(t) {
     if (!S.ctx || !S.admin) return;
     S.tab = t; marcarTab(); clearInterval(S.timerTot); S.timerTot = null;
-    if (t !== 'contar') L.detener();
-    if (t === 'contar') { if (S.camaraQuerida && !L.activo()) activarCamara(); cargarConteo(false); }
+    if (t !== 'contar') { guardarPendiente(); L.detener(); }
+    if (t === 'contar') { if (S.camaraQuerida && !L.activo() && !L.pausado()) activarCamara(); cargarConteo(false); }
     if (t === 'equipo') pintarEquipo();
     if (t === 'totales') { cargarCatalogo(); pintarTotales(); S.timerTot = setInterval(function () { if (!document.hidden) cargarTotales(); }, 15000); }
   }
@@ -574,6 +620,7 @@
   function tarjetaConteo() {
     var fecha = S.conteo ? new Date(S.conteo.abierto).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '';
     var cerrar = h('button', { class: 'btn btn-d', type: 'button', text: 'Cerrar conteo', onclick: async function () {
+      guardarPendiente();
       if (!(await confirmar({ titulo: '¿Cerrar el conteo?', texto: S.conteo.nombre + '\n\nDespués nadie podrá seguir contando en él. Podrás ver los totales.', si: 'Cerrar conteo', peligro: true }))) return;
       try { var c = S.conteo; await N.cerrarConteo(c.id); c.estado = 'cerrado'; S.ultimoCerrado = c; S.conteo = null; S.propios = {}; pintarTu(); pintarEstadoConteo(); pintarEquipo(); aviso('Conteo cerrado.'); } catch (e) { aviso(msgError(e)); }
     } });
@@ -581,6 +628,7 @@
       return h('div', { class: 'card' }, h('h3', { class: 'ic ic-conteo', text: 'Conteo en curso' }), h('div', { class: 'big', style: 'font-size:26px', text: S.conteo.nombre }),
         h('p', { class: 'mut', text: 'Iniciado el ' + fecha }),
         h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Finalizar jornada', onclick: async function () {
+          guardarPendiente();
           if (!(await confirmar({ titulo: '¿Finalizar la jornada de hoy?', texto: 'Nadie podrá contar hasta que pulses Iniciar conteo otra vez. Todo lo contado se conserva.', si: 'Finalizar jornada' }))) return;
           try { await N.pausarConteo(S.conteo.id); S.conteo.estado = 'pausado'; pintarEstadoConteo(); pintarEquipo(); aviso('Jornada finalizada. El conteo quedó en pausa.'); } catch (e) { aviso(msgError(e)); }
         } }),
@@ -826,7 +874,7 @@
   }
 
   /* ---------- arranque general ---------- */
-  document.addEventListener('visibilitychange', function () { if (document.hidden) L.detener(); else if (S.ctx && S.tab === 'contar' && S.camaraQuerida && !L.activo() && $('cuerpo-contar') && !$('cuerpo-contar').hidden) activarCamara(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { guardarPendiente(); L.detener(); } else if (S.ctx && S.tab === 'contar' && S.camaraQuerida && !L.activo() && $('cuerpo-contar') && !$('cuerpo-contar').hidden) activarCamara(); });
   $('tab-contar').addEventListener('click', function () { irTab('contar'); });
   $('tab-equipo').addEventListener('click', function () { irTab('equipo'); });
   $('tab-totales').addEventListener('click', function () { irTab('totales'); });

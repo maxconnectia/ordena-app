@@ -5,7 +5,7 @@
   var FORMATOS_ZW = ['EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128', 'Code39', 'ITF', 'QRCode', 'DataMatrix'];
   var FORMATOS_BD = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'data_matrix'];
   var zwP = null, flujo = null, video = null, activo = false, det = null, onCodigo = null, lienzo = null, ctx = null;
-  var visto = '', vistoT = 0, aceptadoT = 0, usandoWasm = false;
+  var visto = '', vistoT = 0, aceptadoT = 0, usandoWasm = false, enPausa = false, lazo = 0;
   var HUECO_MS = 700, ENFRIAR_MS = 500;
 
   function cargarZW() {
@@ -43,13 +43,29 @@
     }
     if (!det) { await cargarZW(); usandoWasm = true; }
     lienzo = lienzo || document.createElement('canvas');
-    activo = true; visto = ''; vistoT = 0; aceptadoT = 0;
-    bucle();
+    activo = true; enPausa = false; visto = ''; vistoT = 0; aceptadoT = 0;
+    bucle(++lazo);
   }
   function detener() {
-    activo = false;
+    activo = false; enPausa = false; lazo++;
     if (flujo) { flujo.getTracks().forEach(function (t) { t.stop(); }); flujo = null; }
     if (video) { try { video.srcObject = null; } catch (e) { } }
+  }
+  /* Una lectura por vez: al leer un código la cámara se congela. Sigue cuando la persona lo pide. */
+  function pausar() {
+    if (!activo) return;
+    activo = false; enPausa = true; lazo++;
+    if (video) { try { video.pause(); } catch (e) { } }
+  }
+  async function reanudar() {
+    var vivo = flujo && flujo.getVideoTracks().some(function (t) { return t.readyState === 'live'; });
+    if (!vivo || !video) return false;
+    try { await video.play(); } catch (e) { }
+    enPausa = false; activo = true;
+    /* si la misma etiqueta sigue frente a la cámara, no se vuelve a leer hasta que salga del cuadro */
+    vistoT = Date.now(); aceptadoT = Date.now();
+    bucle(++lazo);
+    return true;
   }
   function sacarCodigo() {
     if (!video || video.readyState < 2 || !video.videoWidth) return Promise.resolve(null);
@@ -69,19 +85,19 @@
       .then(function (rs) { for (var i = 0; i < rs.length; i++) if (rs[i].isValid && rs[i].text) return rs[i].text; return null; })
       .catch(function () { return null; });
   }
-  function bucle() {
-    if (!activo) return;
+  function bucle(id) {
+    if (!activo || id !== lazo) return;
     var t0 = Date.now();
     sacarCodigo().then(function (txt) {
-      if (!activo) return;
+      if (!activo || id !== lazo) return;
       var ahora = Date.now();
       if (txt) {
         /* mismo código sin interrupción = la misma etiqueta; si salió del cuadro y volvió = otra etiqueta */
         var nuevo = txt !== visto || (ahora - vistoT) > HUECO_MS;
         visto = txt; vistoT = ahora;
-        if (nuevo && (ahora - aceptadoT) > ENFRIAR_MS) { aceptadoT = ahora; try { onCodigo(txt); } catch (e) { } }
+        if (nuevo && (ahora - aceptadoT) > ENFRIAR_MS) { aceptadoT = ahora; pausar(); try { onCodigo(txt); } catch (e) { } return; }
       }
-      setTimeout(bucle, Math.max(30, 90 - (Date.now() - t0)));
+      setTimeout(function () { bucle(id); }, Math.max(30, 90 - (Date.now() - t0)));
     });
   }
   async function linterna(prender) {
@@ -97,5 +113,5 @@
   function puedeLinterna() {
     try { var t = flujo && flujo.getVideoTracks()[0]; var cap = t && t.getCapabilities ? t.getCapabilities() : {}; return !!cap.torch; } catch (e) { return false; }
   }
-  window.Lector = { iniciar: iniciar, detener: detener, linterna: linterna, puedeLinterna: puedeLinterna, activo: function () { return activo; }, motor: function () { return usandoWasm ? 'wasm' : 'nativo'; } };
+  window.Lector = { iniciar: iniciar, detener: detener, pausar: pausar, reanudar: reanudar, pausado: function () { return enPausa; }, linterna: linterna, puedeLinterna: puedeLinterna, activo: function () { return activo; }, motor: function () { return usandoWasm ? 'wasm' : 'nativo'; } };
 })();
