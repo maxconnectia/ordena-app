@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.12';
+  var VERSION = '0.13';
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fotosPend: 0 };
   var raiz = document.getElementById('app');
@@ -98,7 +98,7 @@
       catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar'; }
     } }, h('label', { class: 'l' }, 'Código de hoy', cod), h('label', { class: 'l' }, 'Tu nombre', nom), err, go);
     pintar(
-      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 831, height: 652, alt: 'Ordena, tu inventario' }),
+      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 1000, height: 796, alt: 'Ordena, tu inventario' }),
         h('p', { class: 'frase', text: 'Entra con el código que te dio tu administrador.' })),
       mensaje ? h('div', { class: 'aviso', text: mensaje }) : null,
       form,
@@ -126,7 +126,7 @@
       catch (e) { err.textContent = msgError(e); err.hidden = false; go.disabled = false; go.textContent = 'Entrar a la demo'; }
     });
     pintar(
-      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 831, height: 652, alt: 'Ordena, tu inventario' }),
+      h('div', { class: 'portada' }, h('h1', { class: 'sr', text: 'Ordena' }), h('img', { class: 'logo-full', src: 'logo.webp', width: 1000, height: 796, alt: 'Ordena, tu inventario' }),
         h('p', { class: 'frase', text: nom ? 'Demo para ' + nom : 'Conoce cómo funciona' })),
       h('div', { class: 'card' },
         h('ul', { class: 'ventajas' },
