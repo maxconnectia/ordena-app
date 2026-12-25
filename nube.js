@@ -155,10 +155,17 @@
   /* ---------- catálogo: carga masiva desde Excel ---------- */
   async function guardarProductos(empId, items, existentes, progreso) {
     /* datos opcionales del Excel: solo se envía lo que trae cada fila, así no se borra lo que ya existe */
-    var OPC = ['referencia', 'precio', 'categoria', 'marca', 'color', 'talla', 'costo', 'extras'];
-    var grupos = {};
+    var OPC = ['nombre', 'referencia', 'precio', 'categoria', 'marca', 'color', 'talla', 'extras'];
+    var grupos = {}, admin = [];
     items.forEach(function (it) {
-      var k = (existentes[it.codigo] ? 'e' : 'n') + OPC.map(function (c) { return it[c] != null ? '1' : '0'; }).join('');
+      /* el costo y la cantidad del Excel van aparte: solo los ve el administrador */
+      if (it.costo != null || it.existencia != null) {
+        var a = { codigo: it.codigo }; if (it.costo != null) a.costo = it.costo; if (it.existencia != null) a.existencia = it.existencia; admin.push(a);
+      }
+      var tieneProducto = !!existentes[it.codigo];
+      if (!tieneProducto && !it.nombre) return;   /* sin nombre no se puede crear un producto nuevo */
+      if (tieneProducto && !OPC.some(function (c) { return it[c] != null; })) return;   /* solo trae costo o cantidad: no hay nada que cambiar en el producto */
+      var k = (tieneProducto ? 'e' : 'n') + OPC.map(function (c) { return it[c] != null ? '1' : '0'; }).join('');
       (grupos[k] = grupos[k] || []).push(it);
     });
     var hechos = 0;
@@ -166,7 +173,7 @@
       var lista = grupos[k], esNuevo = k.charAt(0) === 'n';
       for (var i = 0; i < lista.length; i += 500) {
         var lote = lista.slice(i, i + 500).map(function (it) {
-          var o = { empresa_id: empId, codigo: it.codigo, nombre: it.nombre };
+          var o = { empresa_id: empId, codigo: it.codigo };
           if (esNuevo) o.origen = 'siigo';
           OPC.forEach(function (c) { if (it[c] != null) o[c] = it[c]; });
           return o;
@@ -175,7 +182,35 @@
         hechos += lote.length; if (progreso) progreso(hechos);
       }
     }
+    /* costo y cantidad: una vez que los productos ya existen */
+    for (var j = 0; j < admin.length; j += 500) {
+      chk(await init().rpc('fijar_datos_admin', { p_empresa: empId, p_filas: admin.slice(j, j + 500) }));
+    }
     return hechos;
+  }
+  /* ---------- datos solo del administrador: costo y cantidad del Excel ---------- */
+  async function datosAdmin(productoId) {
+    var r = await init().from('producto_admin').select('costo,existencia').eq('producto_id', productoId).maybeSingle();
+    return r.error ? false : (r.data || null);
+  }
+  function datosAdminTodos(empId) {
+    return paginar(function () { return init().from('producto_admin').select('producto_id,costo,existencia').eq('empresa_id', empId).order('producto_id'); });
+  }
+  async function guardarAdmin(empId, codigo, datos) {
+    var fila = { codigo: codigo };
+    if ('costo' in datos) fila.costo = datos.costo; if ('existencia' in datos) fila.existencia = datos.existencia;
+    chk(await init().rpc('fijar_datos_admin', { p_empresa: empId, p_filas: [fila] }));
+  }
+  /* Nombre y precio de un producto. Si todavía no existe en el catálogo, lo crea. */
+  async function editarProducto(empId, codigo, nombre, precio, id) {
+    var p = await nombrarProducto(empId, codigo, nombre, id);
+    if (precio !== undefined) { chk(await init().from('productos').update({ precio: precio }).eq('id', p.id).eq('empresa_id', empId)); p.precio = precio; }
+    return p;
+  }
+  /* ---------- balance: lo cargado contra lo contado ---------- */
+  async function balance(conteoId, limite) { return chk(await init().rpc('balance_conteo', { p_conteo: conteoId, p_limite: limite || 50 })); }
+  function balanceFilas(conteoId) {
+    return paginar(function () { return init().rpc('balance_filas', { p_conteo: conteoId }).order('codigo'); });
   }
   async function guardarAlternos(empId, pares) {
     for (var i = 0; i < pares.length; i += 500) {
@@ -288,6 +323,7 @@
     zonas: zonas, crearZona: crearZona, borrarZona: borrarZona,
     jornadas: jornadas, crearJornada: crearJornada, cerrarJornada: cerrarJornada,
     ultimoCerrado: ultimoCerrado, pausarConteo: pausarConteo, reanudarConteo: reanudarConteo, personasContando: personasContando, consecutivo: consecutivo, configurarConsecutivo: configurarConsecutivo, reservarCodigo: reservarCodigo, subirFoto: subirFoto, urlFoto: urlFoto,
+    datosAdmin: datosAdmin, datosAdminTodos: datosAdminTodos, guardarAdmin: guardarAdmin, editarProducto: editarProducto, balance: balance, balanceFilas: balanceFilas,
     catalogo: catalogo, productosDetalle: productosDetalle, fichaProducto: fichaProducto, guardarProductos: guardarProductos, guardarAlternos: guardarAlternos, misLecturas: misLecturas, contadosEmpresa: contadosEmpresa, totales: totales,
     abrirCola: abrirCola, encolar: encolar, quitarDeCola: quitarDeCola, pendientes: pendientes, enviar: enviar,
     estado: estado, alCambiar: function (f) { oyentes.push(f); }, reintentarMalas: reintentarMalas, listaMalas: listaMalas,

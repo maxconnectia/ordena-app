@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.20';
+  var VERSION = '0.21';
   var DEMO_MAX = 10;   // la demo permite hasta 10 productos (subidos y contados)
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fichas: {}, fotosPend: 0 };
@@ -732,7 +732,7 @@
     try {
       var filas = await window.Importar.leerArchivo(f);
       var a = window.Importar.analizar(filas);
-      pintarImportar(filas, Object.assign({ ini: a.ini }, a.cols || {}), !a.ok);
+      pintarImportar(filas, Object.assign({ ini: a.ini, soloDatos: !!a.soloDatos }, a.cols || {}), !a.ok);
     } catch (e) { prev.replaceChildren(h('div', { class: 'aviso mal', text: (e && e.message) || 'No pude leer el archivo.' })); }
   }
   /* Vista previa de un Excel: muestra qué columna entendió para cada dato y deja cambiarla */
@@ -740,9 +740,11 @@
     var prev = $('prev-cat'), a = window.Importar.analizar(filas, mapa), cab = a.cabecera || [], recortados = 0;
     if (S.demo && a.ok) {   // demo: solo caben DEMO_MAX productos en total
       var cupo = Math.max(0, DEMO_MAX - (S.nCat || 0)), usados = 0;
-      var caben = a.items.filter(function (it) { return S.cat[it.codigo] ? true : usados++ < cupo; });
+      var caben = a.items.filter(function (it) { return S.cat[it.codigo] ? true : (it.nombre ? usados++ < cupo : false); });
       recortados = a.items.length - caben.length; a.items = caben;
     }
+    var sinProducto = 0;   // archivo sin nombres: solo se actualizan los productos que ya están en el inventario
+    if (a.ok && a.soloDatos) { var antes = a.items.length; a.items = a.items.filter(function (it) { return S.cat[it.codigo]; }); sinProducto = antes - a.items.length; }
     if (a.ok && !mapa.otras) mapa.otras = (a.columnas || []).map(function (c) { return c.i; });
     var cancelar = h('button', { class: 'btn btn-s', type: 'button', text: 'Cancelar', onclick: function () { prev.replaceChildren(); } });
     var lista = function (campo, etiqueta, opcional) {
@@ -752,12 +754,12 @@
       sel.addEventListener('change', function () { mapa[campo] = sel.value === '' ? null : Number(sel.value); pintarImportar(filas, mapa, true); });
       return h('label', { class: 'campo-col' }, h('span', { text: etiqueta }), sel);
     };
-    var columnas = h('div', { class: 'cols-excel' }, lista('codigo', 'Código', false), lista('nombre', 'Nombre', false), lista('precio', 'Precio de venta', true), lista('barras', 'Código de barras', true));
+    var columnas = h('div', { class: 'cols-excel' }, lista('codigo', 'Código', false), lista('nombre', 'Nombre', !!a.soloDatos), lista('precio', 'Precio de venta', true), lista('barras', 'Código de barras', true));
     var nombreCol = function (k) { return cab[a.cols[k]] || ''; };
     var caja = h('div', { class: 'card', style: 'background:var(--soft);margin:8px 0 0' });
     var falla = null;
     if (!a.ok) falla = (mapa.codigo != null && mapa.nombre != null) ? 'El código y el nombre deben ser columnas distintas.' : 'No supe cuáles columnas son el código y el nombre. Elígelas aquí abajo.';
-    else if (!a.items.length) falla = recortados ? 'La demo ya tiene ' + DEMO_MAX + ' productos, que es lo máximo.' : 'El archivo no tiene productos con código y nombre. Revisa las columnas.';
+    else if (!a.items.length) falla = a.soloDatos ? 'Ninguno de los códigos del archivo está en tu inventario. Primero sube el inventario con sus nombres.' : recortados ? 'La demo ya tiene ' + DEMO_MAX + ' productos, que es lo máximo.' : 'El archivo no tiene productos con código y nombre. Revisa las columnas.';
     if (falla) { caja.append(h('div', { class: 'aviso mal', text: falla }), columnas, cancelar); prev.replaceChildren(caja); return; }
 
     /* otras columnas del archivo: se conservan las marcadas (referencia, marca, color… o cualquiera que use el cliente) */
@@ -774,9 +776,9 @@
         return h('label', { class: 'chk-col' }, cb, h('span', { text: c.titulo + (c.campo && c.campo.toLowerCase() !== c.titulo.toLowerCase() ? ' · se guarda como ' + c.campo : '') }));
       })) : null;
     var nuevos = a.items.filter(function (it) { return !S.cat[it.codigo]; }).length, ya = a.items.length - nuevos;
-    var muestra = a.items.slice(0, 3).map(function (it) { return h('li', {}, h('div', { class: 'tx' }, h('b', { text: it.nombre }), h('small', { text: it.codigo + (it.precio ? ' · ' + plata(it.precio) : '') }))); });
-    var info = h('p', { class: 'mut', id: 'prog-cat', text: fmt(a.items.length) + ' productos: ' + fmt(nuevos) + ' nuevos y ' + fmt(ya) + ' que ya existen.' + (a.repetidas ? ' (' + fmt(a.repetidas) + ' repetidos en el archivo)' : '') + (a.descartadas ? ' (' + fmt(a.descartadas) + ' filas sin código o sin nombre, ignoradas)' : '') + (recortados ? ' Es una demo: solo se cargan ' + DEMO_MAX + ' productos, los primeros del archivo.' : '') });
-    var go = h('button', { class: 'btn btn-p', type: 'button', text: 'Cargar ' + fmt(a.items.length) + ' productos', onclick: async function () {
+    var muestra = a.items.slice(0, 3).map(function (it) { return h('li', {}, h('div', { class: 'tx' }, h('b', { text: it.nombre || (S.cat[it.codigo] && S.cat[it.codigo].nombre) || it.codigo }), h('small', { text: it.codigo + (it.precio ? ' · ' + plata(it.precio) : '') + (it.costo ? ' · costo ' + plata(it.costo) : '') + (it.existencia != null ? ' · cantidad ' + fmt(it.existencia) : '') }))); });
+    var info = h('p', { class: 'mut', id: 'prog-cat', text: a.soloDatos ? fmt(a.items.length) + ' productos de tu inventario se van a actualizar.' + (sinProducto ? ' ' + fmt(sinProducto) + ' códigos del archivo no están en tu inventario y se dejan.' : '') : fmt(a.items.length) + ' productos: ' + fmt(nuevos) + ' nuevos y ' + fmt(ya) + ' que ya existen.' + (a.repetidas ? ' (' + fmt(a.repetidas) + ' repetidos en el archivo)' : '') + (a.descartadas ? ' (' + fmt(a.descartadas) + ' filas sin código o sin nombre, ignoradas)' : '') + (recortados ? ' Es una demo: solo se cargan ' + DEMO_MAX + ' productos, los primeros del archivo.' : '') });
+    var go = h('button', { class: 'btn btn-p', type: 'button', text: (a.soloDatos ? 'Actualizar ' : 'Cargar ') + fmt(a.items.length) + ' productos', onclick: async function () {
       go.disabled = true; cancelar.disabled = true;
       try {
         var existentes = S.cat;
@@ -784,13 +786,14 @@
         S.cargandoCat = false; await cargarCatalogo();
         var pares = a.items.filter(function (it) { return it.barras && S.cat[it.codigo] && !S.cat[it.barras]; }).map(function (it) { return { codigo: it.barras, producto_id: S.cat[it.codigo].id }; });
         if (pares.length) { await N.guardarAlternos(S.empresa.id, pares); S.cargandoCat = false; await cargarCatalogo(); }
-        aviso('Inventario cargado: ' + fmt(S.nCat) + ' productos.'); pintarEquipo();
+        aviso(a.soloDatos ? 'Listo. Actualicé ' + fmt(a.items.length) + ' productos.' : 'Inventario cargado: ' + fmt(S.nCat) + ' productos.'); pintarEquipo();
       } catch (e) { $('prog-cat').textContent = 'No se pudo guardar: ' + msgError(e); go.disabled = false; cancelar.disabled = false; }
     } });
     var guardara = (a.columnas || []).filter(function (c) { return elegidas.indexOf(c.i) >= 0; }).map(function (c) { return c.titulo; });
     var resumen = h('p', { class: 'mut', id: 'cols-leidas', style: 'margin:0 0 8px' },
-      'Leí así: código «' + nombreCol('codigo') + '», nombre «' + nombreCol('nombre') + '»' + (a.cols.precio != null ? ', precio «' + nombreCol('precio') + '»' : '') + (a.cols.barras != null ? ', barras «' + nombreCol('barras') + '»' : '') + '.' +
-      (guardara.length ? ' También guardaré: ' + guardara.slice(0, 6).join(', ') + (guardara.length > 6 ? ' y ' + (guardara.length - 6) + ' más' : '') + '.' : ' No guardaré otras columnas.'));
+      'Leí así: código «' + nombreCol('codigo') + '»' + (a.cols.nombre != null ? ', nombre «' + nombreCol('nombre') + '»' : '') + (a.cols.precio != null ? ', precio «' + nombreCol('precio') + '»' : '') + (a.cols.barras != null ? ', barras «' + nombreCol('barras') + '»' : '') + '.' +
+      (guardara.length ? ' También guardaré: ' + guardara.slice(0, 6).join(', ') + (guardara.length > 6 ? ' y ' + (guardara.length - 6) + ' más' : '') + '.' : ' No guardaré otras columnas.') +
+      (a.items.some(function (it) { return it.costo != null || it.existencia != null; }) ? ' El costo y la cantidad solo los ves tú.' : ''));
     var cambiar = h('button', { class: 'btn btn-s btn-c', type: 'button', id: 'b-cols', text: 'Cambiar columnas', onclick: function () { pintarImportar(filas, mapa, true); } });
     caja.append.apply(caja, [info, resumen, abierto ? columnas : cambiar, abierto ? otrasUI : null, h('ul', { class: 'lista' }, muestra), go, cancelar].filter(Boolean));
     prev.replaceChildren(caja);
@@ -874,6 +877,84 @@
     if (!cn) { S.tot = []; pintarListaTot(); return; }
     try { S.tot = await N.totales(cn.id); S.totError = null; } catch (e) { S.totError = msgError(e); }
     pintarListaTot();
+    if (S.balAbierto && !(S.bal && S.bal.cargando)) cargarBalance();
+  }
+  /* ---------- BALANCE: lo que subiste (inventario) contra lo que contaste ---------- */
+  async function cargarBalance() {
+    var cn = S.totConteo; if (!cn) return;
+    S.bal = { cargando: true }; pintarListaTot();
+    try { S.bal = { datos: await N.balance(cn.id, 50) }; } catch (e) { S.bal = { error: msgError(e) }; }
+    pintarListaTot();
+  }
+  function alternarBalance() {
+    S.balAbierto = !S.balAbierto; S.balLista = null;
+    if (S.balAbierto) cargarBalance(); else pintarListaTot();
+  }
+  function panelBalance() {
+    var b = S.bal, d = b && b.datos;
+    if (!b || b.cargando) return h('div', { class: 'card bal', id: 'panel-balance' }, h('p', { class: 'mut', text: 'Calculando el balance…' }));
+    if (b.error) return h('div', { class: 'card bal', id: 'panel-balance' }, h('div', { class: 'aviso mal', text: b.error }));
+    var n = function (k) { return Number(d[k] || 0); };
+    var conInv = n('con_existencia') > 0;
+    var base = n('igual') + n('menos') + n('mas') + n('sin_contar');
+    var pct = base ? Math.round(n('igual') * 100 / base) : null;
+    var NOMBRES = { menos: 'Contaste menos de lo que dice tu inventario', mas: 'Contaste más de lo que dice tu inventario', sin_contar: 'Tienen cantidad en tu inventario y no las contaste',
+      fuera: 'Las contaste, pero no están en tu inventario', sin_nombre: 'Contadas sin nombre', sin_precio: 'Contadas sin precio', sin_costo: 'Contadas sin costo', sin_foto: 'Contadas sin foto' };
+    var tile = function (k, etiqueta, mostrarSiempre) {
+      var v = n(k); if (!v && !mostrarSiempre) return null;
+      var on = S.balLista === k;
+      return h('button', { type: 'button', class: 'bal-c' + (on ? ' on' : '') + (v ? '' : ' cero'), 'data-k': k, 'aria-pressed': on ? 'true' : 'false',
+        onclick: function () { if (!v) return; S.balLista = on ? null : k; pintarListaTot(); } }, h('b', { text: fmt(v) }), h('span', { text: etiqueta }));
+    };
+    var lista = null;
+    if (S.balLista && d.listas && d.listas[S.balLista]) {
+      var filas = d.listas[S.balLista], total = n(S.balLista);
+      lista = h('div', { class: 'bal-lista', id: 'bal-lista' }, h('p', { class: 'mut', style: 'margin:8px 0 6px;font-weight:700', text: NOMBRES[S.balLista] + ':' }),
+        h('ul', { class: 'lista' }, filas.map(function (f) {
+          return h('li', {}, h('div', { class: 'tx' }, h('b', { text: f.nombre || 'Sin nombre' }),
+            h('small', { text: f.codigo + (f.existencia != null ? ' · inventario ' + fmt(f.existencia) : '') })), h('span', { class: 'q', text: fmt(f.contado) }));
+        })),
+        total > filas.length ? h('p', { class: 'mut', text: 'Muestro las primeras ' + fmt(filas.length) + ' de ' + fmt(total) + '. En el Excel del balance salen todas.' }) : null);
+    }
+    var hdr = h('div', { class: 'bal-t' }, h('h3', { text: 'Balance' }),
+      h('p', { class: 'mut', style: 'margin:0', text: 'Cruza lo que subiste en «Subir mi inventario» con lo que contaste. ' + fmt(n('contadas')) + (n('contadas') === 1 ? ' referencia contada' : ' referencias contadas') + ' · ' + fmt(n('unidades')) + (n('unidades') === 1 ? ' unidad.' : ' unidades.') }));
+    var comparar = conInv ? [
+      h('div', { class: 'bal-grande' }, h('b', { text: pct == null ? '—' : pct + ' %' }), h('span', { text: 'de tus referencias coinciden' })),
+      h('div', { class: 'bal-g' }, h('div', { class: 'bal-c fijo' }, h('b', { text: fmt(n('igual')) }), h('span', { text: 'Coinciden' })), tile('menos', 'Contaste menos', true), tile('mas', 'Contaste más', true), tile('sin_contar', 'Sin contar', true)),
+      h('p', { class: 'mut', style: 'margin:10px 0 0', text: 'Diferencia total: ' + fmt(n('diferencia')) + (n('diferencia') === 1 ? ' unidad' : ' unidades') + (n('existencia_total') ? ' (' + Math.round(n('diferencia') * 100 / n('existencia_total')) + ' % de lo que dice tu inventario).' : '.') }),
+      n('negativas') ? h('p', { class: 'mut', style: 'margin:6px 0 0', text: fmt(n('negativas')) + (n('negativas') === 1 ? ' producto trae' : ' productos traen') + ' cantidad negativa en tu inventario.' }) : null
+    ] : [h('div', { class: 'aviso', text: 'Tu inventario no trae cantidades, así que no hay con qué comparar. Súbelo de nuevo con una columna «Cantidad».' })];
+    var datos = h('div', { class: 'bal-g' }, tile('sin_nombre', 'Sin nombre', true), tile('sin_precio', 'Sin precio', true), tile('sin_costo', 'Sin costo', true), tile('sin_foto', 'Sin foto', true));
+    return h('div', { class: 'card bal', id: 'panel-balance' }, [hdr].concat(comparar, [
+      h('p', { class: 'mut', style: 'margin:14px 0 6px;font-weight:700', text: 'Datos que faltan, de lo que contaste:' }), datos,
+      n('fuera') ? h('div', { class: 'bal-g', style: 'margin-top:8px' }, tile('fuera', 'No están en tu inventario', true)) : null,
+      lista,
+      h('button', { class: 'btn btn-s btn-c', id: 'b-excel-balance', type: 'button', style: 'margin-top:12px', text: 'Descargar Excel del balance', onclick: descargarBalance })
+    ].filter(Boolean)));
+  }
+  async function descargarBalance() {
+    var cn = S.totConteo; if (!cn || !window.fflate) { aviso('No se pudo preparar el Excel. Recarga la app.'); return; }
+    var btn = $('b-excel-balance'); if (btn) btn.disabled = true;
+    try {
+      var f = await N.balanceFilas(cn.id);
+      f = f.filter(function (x) { return x.visto || (x.existencia != null && Number(x.existencia) !== 0); });
+      var num = function (v) { return v == null ? '' : Number(v); };
+      var estado = function (x) {
+        if (!x.en_catalogo) return 'No está en tu inventario';
+        if (x.existencia == null) return 'Sin cantidad en tu inventario';
+        if (!x.visto) return Number(x.existencia) > 0 ? 'Sin contar' : 'Cantidad negativa en tu inventario';
+        var c = Number(x.contado), e = Number(x.existencia);
+        return c === e ? 'Coincide' : c < e ? 'Contaste menos' : 'Contaste más';
+      };
+      var filas = [['Código', 'Producto', 'Precio', 'Costo', 'Cantidad en tu inventario', 'Contado', 'Diferencia', 'Estado']].concat(f.map(function (x) {
+        return [String(x.codigo), x.nombre || '', num(x.precio), num(x.costo), num(x.existencia), Number(x.contado), x.existencia == null ? '' : Number(x.contado) - Number(x.existencia), estado(x)];
+      }));
+      var bin = armarXlsx(filas, [18, 44, 12, 12, 24, 12, 12, 30], 'Balance');
+      var a = h('a', { href: URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: 'balance-' + cn.nombre.replace(/[^\w\-]+/g, '-') + '.xlsx' });
+      document.body.append(a); a.click(); a.remove();
+      aviso('Excel del balance descargado. Búscalo en tus descargas.');
+    } catch (e) { aviso(msgError(e)); }
+    if (btn) btn.disabled = false;
   }
   function pintarTotales() {
     var p = $('p-totales'); if (!p) return;
@@ -914,28 +995,66 @@
       }
       return h('div', { class: 'info-t', id: 'info-tot' }, h('p', {}, h('b', { text: 'Qué es: ' }), que), h('p', {}, h('b', { text: 'Qué hacer: ' }), hacer));
     }
-    function guardarNombre(r, p) {
-      var campo = $('nombre-nuevo'), val = campo ? campo.value.trim() : '';
-      if (!val) { aviso('Escribe el nombre.'); if (campo) campo.focus(); return; }
-      var btn = $('b-guardar-nombre'); if (btn) btn.disabled = true;
-      N.nombrarProducto(S.empresa.id, r.codigo, val, p && p.id).then(function (fila) {
+    var admin = !!(S.ctx && S.ctx.rol === 'admin');
+    function montoTxt(v) {
+      var t = String(v == null ? '' : v).replace(/[\s$]/g, '').replace(/[.,](?=\d{3}(\D|$))/g, '');
+      if (t === '') return null;
+      return /^\d{1,12}$/.test(t) ? Number(t) : false;
+    }
+    function guardarProducto(r, p) {
+      var e = S.totEdit; if (!e) return;
+      var nombre = (e.nombre || '').trim();
+      if (!nombre) { aviso('Escribe el nombre.'); var c0 = $('ed-nombre'); if (c0) c0.focus(); return; }
+      var precio = admin ? montoTxt(e.precio) : null, costo = admin ? montoTxt(e.costo) : null;
+      if (precio === false || costo === false) { aviso('En el precio y el costo escribe solo números.'); return; }
+      var btn = $('b-guardar-prod'); if (btn) btn.disabled = true;
+      var cambiaPrecio = admin && precio !== (p && p.precio != null ? Number(p.precio) : null);
+      var cambiaCosto = admin && e.cargado && !e.sinCosto && costo !== e.costoOrig;
+      N.editarProducto(S.empresa.id, r.codigo, nombre, cambiaPrecio ? precio : undefined, p && p.id).then(function (fila) {
         var viejo = S.catId[fila.id] || S.cat[fila.codigo];
-        if (viejo) { viejo.nombre = fila.nombre; } else { S.cat[fila.codigo] = fila; S.catId[fila.id] = fila; S.nCat++; }
-        S.totEditar = null; S.totNombre = ''; aviso('Listo. Nombre guardado.'); pintarListaTot();
-      }).catch(function (e) { if (btn) btn.disabled = false; aviso(msgError(e)); });
+        if (viejo) { viejo.nombre = fila.nombre; if (cambiaPrecio) viejo.precio = precio; } else { S.cat[fila.codigo] = fila; S.catId[fila.id] = fila; S.nCat++; }
+        return cambiaCosto ? N.guardarAdmin(S.empresa.id, fila.codigo, { costo: costo }) : null;
+      }).then(function () {
+        S.totEditar = null; S.totEdit = null; S.totFoco = null; aviso('Listo. Producto guardado.'); pintarListaTot();
+        if (S.balAbierto) cargarBalance();
+      }).catch(function (er) { if (btn) btn.disabled = false; aviso(msgError(er)); });
+    }
+    function campoEd(etiqueta, id, valor, alCambiar, opc) {
+      opc = opc || {};
+      var inp = h('input', { type: 'text', id: id, autocomplete: 'off', 'aria-label': etiqueta, placeholder: opc.ph || '', value: valor || '', inputmode: opc.num ? 'numeric' : 'text',
+        oninput: function (ev) { alCambiar(ev.target.value); }, onfocus: function () { S.totFoco = id; } });
+      if (opc.off) inp.disabled = true;
+      return h('label', { class: 'ed-campo' }, h('span', { text: etiqueta }), inp);
+    }
+    function abrirEditor(r, p) {
+      S.totEditar = r.codigo; S.totFoco = 'ed-nombre'; S.totScroll = true;
+      S.totEdit = { codigo: r.codigo, nombre: p ? p.nombre : '', precio: p && p.precio != null ? String(p.precio) : '', costo: '', costoOrig: null, cargado: !p || !admin, sinCosto: false, existencia: null };
+      pintarListaTot();
+      if (p && admin) N.datosAdmin(p.id).then(function (d) {
+        var e = S.totEdit; if (!e || e.codigo !== r.codigo) return;
+        e.cargado = true;
+        if (d === false) e.sinCosto = true;
+        else if (d) { e.costoOrig = d.costo != null ? Number(d.costo) : null; e.costo = e.costoOrig != null ? String(e.costoOrig) : ''; e.existencia = d.existencia != null ? Number(d.existencia) : null; }
+        pintarListaTot();
+      });
     }
     function filaTotal(r) {
       var p = buscar(r.codigo), sin = !(p && p.nombre);
-      if (sin && S.totEditar === r.codigo) {
-        return h('li', { class: 'editando' }, h('div', { class: 'tx' }, h('b', { text: 'Referencia sin nombre' }), h('small', { text: r.codigo }), h('em', { text: 'Cantidad contada: ' + fmt(r.cantidad) })),
-          h('form', { class: 'acc', onsubmit: function (ev) { ev.preventDefault(); guardarNombre(r, p); } },
-            h('input', { type: 'text', id: 'nombre-nuevo', autocomplete: 'off', placeholder: 'Escribe el nombre', 'aria-label': 'Nombre del producto', value: S.totNombre || '', oninput: function (e) { S.totNombre = e.target.value; } }),
-            h('button', { class: 'btn btn-p btn-c', id: 'b-guardar-nombre', type: 'submit', text: 'Guardar' }),
-            h('button', { class: 'btn btn-s btn-c', type: 'button', text: 'Cancelar', onclick: function () { S.totEditar = null; pintarListaTot(); } })));
+      if (S.totEditar === r.codigo && S.totEdit) {
+        var e = S.totEdit;
+        return h('li', { class: 'editando' }, h('div', { class: 'tx' }, h('b', { text: sin ? 'Referencia sin nombre' : 'Editar producto' }), h('small', { text: r.codigo }),
+            h('em', { text: 'Contado: ' + fmt(r.cantidad) + (e.existencia != null ? ' · En el inventario: ' + fmt(e.existencia) : '') })),
+          h('form', { class: 'acc', onsubmit: function (ev) { ev.preventDefault(); guardarProducto(r, p); } },
+            campoEd('Nombre', 'ed-nombre', e.nombre, function (v) { e.nombre = v; }, { ph: 'Escribe el nombre' }),
+            admin ? campoEd('Precio de venta', 'ed-precio', e.precio, function (v) { e.precio = v; }, { num: true, ph: 'Ej. 12000' }) : null,
+            admin && !e.sinCosto ? campoEd('Costo (solo lo ves tú)', 'ed-costo', e.costo, function (v) { e.costo = v; }, { num: true, ph: e.cargado ? 'Ej. 7000' : 'Cargando…', off: !e.cargado }) : null,
+            h('button', { class: 'btn btn-p btn-c', id: 'b-guardar-prod', type: 'submit', text: 'Guardar' }),
+            h('button', { class: 'btn btn-s btn-c', type: 'button', text: 'Cancelar', onclick: function () { S.totEditar = null; S.totEdit = null; pintarListaTot(); } })));
       }
-      var abrir = function () { S.totEditar = r.codigo; S.totNombre = ''; pintarListaTot(); var c = $('nombre-nuevo'); if (c) c.focus(); };
-      return h('li', sin ? { class: 'sin', role: 'button', tabindex: '0', 'aria-label': 'Ponerle nombre al producto ' + r.codigo, onclick: abrir, onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } } } : {},
-        h('div', { class: 'tx' }, h('b', { text: sin ? 'Referencia sin nombre' : p.nombre }), h('small', { text: r.codigo }), sin ? h('em', { text: 'Toca para ponerle nombre' }) : null),
+      var puede = admin || sin, abrir = function () { abrirEditor(r, p); };
+      var attrs = puede ? { class: sin ? 'sin' : 'toca', role: 'button', tabindex: '0', 'aria-label': (sin ? 'Ponerle nombre al producto ' : 'Editar el producto ') + r.codigo, onclick: abrir, onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } } } : {};
+      return h('li', attrs,
+        h('div', { class: 'tx' }, h('b', { text: sin ? 'Referencia sin nombre' : p.nombre }), h('small', { text: r.codigo + (p && p.precio ? ' · ' + plata(p.precio) : '') }), sin ? h('em', { text: 'Toca para ponerle nombre' }) : null),
         h('span', { class: 'q', text: fmt(r.cantidad) }));
     }
     c.replaceChildren.apply(c, [
@@ -946,18 +1065,24 @@
       h('div', { style: 'margin-bottom:10px' }, busca),
       h('div', { class: 'fila', style: 'margin-bottom:12px' },
         h('button', { class: 'btn btn-s crece', text: 'Actualizar', onclick: cargarTotales }), h('button', { class: 'btn btn-s crece', id: 'b-excel', text: 'Descargar Excel', onclick: descargarExcel })),
+      admin ? h('div', { style: 'margin-bottom:12px' }, h('button', { class: 'btn btn-p btn-c', id: 'b-balance', type: 'button', text: S.balAbierto ? 'Ocultar balance' : 'Balance', onclick: alternarBalance })) : null,
+      admin && S.balAbierto ? panelBalance() : null,
+      admin && !S.balAbierto && t.length ? h('p', { class: 'mut', style: 'margin:0 0 8px', text: 'Toca un producto para cambiar su nombre, precio o costo.' }) : null,
       info === 'sin' && sinFicha ? h('p', { class: 'mut', style: 'margin:0 0 8px', text: 'Mostrando solo las referencias sin nombre.' }) : null,
       h('ul', { class: 'lista' }, filas.slice(0, 150).map(filaTotal)),
       filas.length > 150 ? h('p', { class: 'mut', text: 'Mostrando 150 de ' + fmt(filas.length) + '. Usa la búsqueda.' }) : null,
       !t.length ? h('p', { class: 'mut', text: 'Todavía no se ha contado nada.' }) : null
     ].filter(Boolean));
-    if (S.totEditar) { var cn2 = $('nombre-nuevo'); if (cn2) { cn2.focus(); try { cn2.scrollIntoView({ block: 'center' }); } catch (e) { } } }
+    if (S.totEditar) {
+      var cn2 = $(S.totFoco || 'ed-nombre');
+      if (cn2) { cn2.focus(); try { cn2.setSelectionRange(cn2.value.length, cn2.value.length); } catch (e) { } if (S.totScroll) { S.totScroll = false; try { cn2.scrollIntoView({ block: 'center' }); } catch (e) { } } }
+    }
     if (enfoque) { var b = $('tot-q'); b.focus(); try { b.setSelectionRange(b.value.length, b.value.length); } catch (e) { } }
   }
   /* Excel de verdad (.xlsx): se arma aquí mismo, sin servidor. El código va como texto para no perder ceros. */
   function xml(v) { return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function colLetra(n) { return String.fromCharCode(65 + n); }
-  function armarXlsx(filas, anchos) {
+  function armarXlsx(filas, anchos, hojaNombre) {
     var f = window.fflate, u8 = f.strToU8;
     var hoja = filas.map(function (fila, r) {
       return '<row r="' + (r + 1) + '">' + fila.map(function (v, c) {
@@ -971,7 +1096,7 @@
     return f.zipSync({
       '[Content_Types].xml': u8(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'),
       '_rels/.rels': u8(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
-      'xl/workbook.xml': u8(X + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Conteo" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+      'xl/workbook.xml': u8(X + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="' + xml(hojaNombre || 'Conteo') + '" sheetId="1" r:id="rId1"/></sheets></workbook>'),
       'xl/_rels/workbook.xml.rels': u8(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'),
       'xl/styles.xml': u8(X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'),
       'xl/worksheets/sheet1.xml': u8(X + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + cols + '<sheetData>' + hoja + '</sheetData></worksheet>')
@@ -988,11 +1113,20 @@
     });
     var claves = [];
     datos.forEach(function (r) { var d = det[r.codigo]; if (d && d.extras) Object.keys(d.extras).forEach(function (k) { if (claves.indexOf(k) < 0) claves.push(k); }); });
-    var filas = [['Código', 'Producto'].concat(fijas.map(function (c) { return c[1]; }), claves, ['Cantidad'])].concat(datos.map(function (r) {
-      var p = buscar(r.codigo), d = det[r.codigo] || {}, ex = d.extras || {};
-      return [String(r.codigo), p ? (p.nombre || '') : ''].concat(fijas.map(function (c) { return d[c[0]] || ''; }), claves.map(function (k) { return ex[k] == null ? '' : String(ex[k]); }), [Number(r.cantidad)]);
+    /* precio y cantidad del inventario (esta última solo para el administrador). El costo no sale aquí: está en el Excel del balance. */
+    var adm = {};
+    if (S.ctx && S.ctx.rol === 'admin') { try { (await N.datosAdminTodos(S.empresa.id)).forEach(function (a) { var pp = S.catId[a.producto_id]; if (pp) adm[pp.codigo] = a; }); } catch (e) { adm = {}; } }
+    var conPrecio = datos.some(function (r) { var pp = buscar(r.codigo); return pp && pp.precio; });
+    var conInv = datos.some(function (r) { return adm[r.codigo] && adm[r.codigo].existencia != null; });
+    var cab = ['Código', 'Producto'].concat(conPrecio ? ['Precio'] : [], fijas.map(function (c) { return c[1]; }), claves, [conInv ? 'Contado' : 'Cantidad'], conInv ? ['Cantidad en tu inventario', 'Diferencia'] : []);
+    var filas = [cab].concat(datos.map(function (r) {
+      var p = buscar(r.codigo), d = det[r.codigo] || {}, ex = d.extras || {}, ad = adm[r.codigo] || {};
+      var inv = ad.existencia == null ? '' : Number(ad.existencia);
+      return [String(r.codigo), p ? (p.nombre || '') : ''].concat(conPrecio ? [p && p.precio != null ? Number(p.precio) : ''] : [],
+        fijas.map(function (c) { return d[c[0]] || ''; }), claves.map(function (k) { return ex[k] == null ? '' : String(ex[k]); }), [Number(r.cantidad)],
+        conInv ? [inv, inv === '' ? '' : Number(r.cantidad) - inv] : []);
     }));
-    var bin = armarXlsx(filas, [18, 44].concat(fijas.map(function () { return 16; }), claves.map(function () { return 18; }), [12]));
+    var bin = armarXlsx(filas, [18, 44].concat(conPrecio ? [12] : [], fijas.map(function () { return 16; }), claves.map(function () { return 18; }), [12], conInv ? [24, 12] : []));
     var nombre = 'conteo-' + (S.totConteo ? S.totConteo.nombre.replace(/[^\w\-]+/g, '-') : 'ordena') + '.xlsx';
     var a = h('a', { href: URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: nombre });
     document.body.append(a); a.click(); a.remove();
