@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.21';
+  var VERSION = '0.22';
   var DEMO_MAX = 10;   // la demo permite hasta 10 productos (subidos y contados)
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fichas: {}, fotosPend: 0 };
@@ -663,7 +663,7 @@
     if (t !== 'contar') { guardarPendiente(); L.detener(); }
     if (t === 'contar') { if (S.camaraQuerida && !L.activo() && !L.pausado()) activarCamara(); cargarConteo(false); }
     if (t === 'equipo') pintarEquipo();
-    if (t === 'totales') { cargarCatalogo(); pintarTotales(); S.timerTot = setInterval(function () { if (!document.hidden) cargarTotales(); }, 15000); }
+    if (t === 'totales') { cargarCatalogo(); pintarTotales(); S.timerTot = setInterval(function () { if (!document.hidden && !S.totEditar) cargarTotales(); }, 15000); }
   }
 
   /* ---------- EQUIPO: conteo, códigos de jornada, zonas, etiquetas ---------- */
@@ -674,7 +674,7 @@
       var r = await Promise.all([N.conteoAbierto(S.sede.id), N.zonas(S.sede.id), N.jornadas(S.empresa.id), N.consecutivo(S.empresa.id)]);
       S.conteo = r[0]; S.zonas = r[1]; S.jornadas = r[2]; S.siguiente = r[3];
     } catch (e) { p.replaceChildren(h('div', { class: 'aviso mal', text: msgError(e) }), h('button', { class: 'btn btn-s', text: 'Reintentar', onclick: pintarEquipo })); return; }
-    p.replaceChildren.apply(p, [S.demo ? tarjetaDemo() : null, tarjetaConteo(), tarjetaCatalogo(), tarjetaJornadas(), tarjetaZonas(), tarjetaEtiquetas()].filter(Boolean));
+    p.replaceChildren.apply(p, [S.demo ? tarjetaDemo() : null, tarjetaJornadas(), tarjetaZonas(), tarjetaCatalogo(), tarjetaEtiquetas(), tarjetaConteo()].filter(Boolean));
   }
   function tarjetaDemo() {
     return h('div', { class: 'card demo-card', id: 'card-demo' },
@@ -723,7 +723,7 @@
     return h('div', { class: 'card', id: 'card-cat' }, h('h3', { class: 'ic ic-catalogo', text: 'Subir mi inventario' }),
       h('p', { class: 'mut', text: S.nCat ? 'Tienes ' + fmt(S.nCat) + ' productos en tu inventario. Sube el inventario que tienes para luego cruzarlo con el conteo físico. No se borra nada.' : 'Sube el inventario que tienes para luego cruzarlo con el conteo físico.' }),
       h('div', { id: 'prev-cat' }), arch, h('button', { class: 'btn btn-s btn-w', type: 'button', text: 'Subir inventario', onclick: function () { arch.click(); } }),
-      h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Ejemplo: una columna con el código y otra con el nombre de cada producto. Las demás columnas que tengas también se guardan.' }),
+      h('p', { class: 'mut', style: 'margin:8px 0 0;font-size:13px', text: 'Si tu inventario está en Excel o CSV, pulsa «Subir inventario».' }),
       S.demo ? h('p', { class: 'mut', style: 'margin:6px 0 0;font-size:13px', text: 'En la demo puedes subir hasta ' + DEMO_MAX + ' productos.' }) : null);
   }
   async function elegirArchivoCat(ev) {
@@ -838,7 +838,7 @@
           h('a', { class: 'btn btn-s btn-c', target: '_blank', rel: 'noopener', href: 'https://wa.me/?text=' + encodeURIComponent(mensajeWhats(j.codigo, j.nombre_persona)), 'aria-label': 'Compartir enlace con ' + j.nombre_persona, text: 'Compartir' }),
           h('button', { class: 'btn btn-d btn-c', type: 'button', text: 'Quitar', 'aria-label': 'Quitar a ' + j.nombre_persona, onclick: async function () { if (!(await confirmar({ titulo: '¿Quitar el código de ' + j.nombre_persona + '?', texto: 'Ya no podrá entrar con él.', si: 'Quitar', peligro: true }))) return; try { await N.cerrarJornada(j.id); pintarEquipo(); } catch (e) { aviso(msgError(e)); } } })));
     }));
-    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-equipo', text: 'Personas que cuentan' }), h('p', { class: 'mut', text: 'Crea un código por cada persona que va a contar.' }),
+    return h('div', { class: 'card' }, h('h3', { class: 'ic ic-equipo', text: 'Personas que van a contar' }), h('p', { class: 'mut', text: 'Crea un código por cada persona que va a contar.' }),
       nom, h('button', { class: 'btn btn-p', text: 'Crear código', onclick: async function () {
         if (!nom.value.trim()) { aviso('Escribe el nombre de la persona.'); return; }
         try { var c = await N.crearJornada(S.empresa.id, S.sede.id, nom.value.trim(), 720); S.ultimoCodigo = { codigo: c, nombre: nom.value.trim() }; pintarEquipo(); } catch (e) { aviso(msgError(e)); }
@@ -859,7 +859,7 @@
     var def = Number(S.siguiente) >= 1000;
     var n = h('input', { type: 'number', inputmode: 'numeric', min: '1000', placeholder: 'Ej: 12350156', 'aria-label': 'Número desde el que empiezan los códigos nuevos' });
     return h('div', { class: 'card' }, h('h3', { class: 'ic ic-etiqueta', text: 'Numeración de etiquetas' }),
-      h('p', { class: 'mut', text: 'Los productos que no traen código reciben uno nuevo de Ordena. Aquí defines desde qué número empiezan esos códigos.' }),
+      h('p', { class: 'mut', text: 'Los productos que no traen código reciben uno nuevo de Ordena. Escribe desde qué número quieres generar los códigos.' }),
       def ? h('p', { class: 'mut', style: 'font-weight:700', text: 'El próximo código nuevo será el ' + S.siguiente + '.' }) : h('p', { class: 'aviso', text: 'Aún no lo has definido. Escribe el número desde el que quieres empezar.' }),
       h('div', { class: 'fila' }, h('div', { class: 'crece' }, n), h('button', { class: 'btn btn-s', text: def ? 'Cambiar' : 'Guardar', onclick: async function () {
         var v = Math.floor(Number(n.value)); if (!v || v < 1000) { aviso('Escribe un número de 4 cifras o más, por ejemplo 12350156.'); return; }
@@ -1057,6 +1057,7 @@
         h('div', { class: 'tx' }, h('b', { text: sin ? 'Referencia sin nombre' : p.nombre }), h('small', { text: r.codigo + (p && p.precio ? ' · ' + plata(p.precio) : '') }), sin ? h('em', { text: 'Toca para ponerle nombre' }) : null),
         h('span', { class: 'q', text: fmt(r.cantidad) }));
     }
+    var yAntes = window.scrollY;
     c.replaceChildren.apply(c, [
       S.totError ? h('div', { class: 'aviso mal', text: S.totError }) : null,
       h('div', { class: 'card hero-t' }, h('h3', { text: cn.nombre }), h('div', { class: 'big', text: fmt(u) }), h('p', { class: 'mut', text: (u === 1 ? 'producto contado' : 'productos contados') + (cn.estado === 'cerrado' ? ' · conteo cerrado' : cn.estado === 'pausado' ? ' · conteo en pausa' : '') }),
@@ -1075,9 +1076,10 @@
     ].filter(Boolean));
     if (S.totEditar) {
       var cn2 = $(S.totFoco || 'ed-nombre');
-      if (cn2) { cn2.focus(); try { cn2.setSelectionRange(cn2.value.length, cn2.value.length); } catch (e) { } if (S.totScroll) { S.totScroll = false; try { cn2.scrollIntoView({ block: 'center' }); } catch (e) { } } }
+      if (cn2) { if (S.totScroll) cn2.focus(); else cn2.focus({ preventScroll: true }); try { cn2.setSelectionRange(cn2.value.length, cn2.value.length); } catch (e) { } if (S.totScroll) { S.totScroll = false; try { cn2.scrollIntoView({ block: 'center' }); } catch (e) { } } }
     }
-    if (enfoque) { var b = $('tot-q'); b.focus(); try { b.setSelectionRange(b.value.length, b.value.length); } catch (e) { } }
+    if (!S.totScroll && !S.totEditar) { try { window.scrollTo(0, yAntes); } catch (e) { } }
+    if (enfoque) { var b = $('tot-q'); b.focus({ preventScroll: true }); try { b.setSelectionRange(b.value.length, b.value.length); } catch (e) { } }
   }
   /* Excel de verdad (.xlsx): se arma aquí mismo, sin servidor. El código va como texto para no perder ceros. */
   function xml(v) { return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1142,6 +1144,31 @@
   $('version').textContent = 'v' + VERSION;
   window.OrdenaApp = { S: S, arrancar: arrancar };
   arrancar();
+
+  /* Tarjeta para instalar el icono en el celular (Android / Chrome) */
+  (function () {
+    var evento = null, tarjeta = null;
+    function leer() { try { return Number(localStorage.getItem('ordena-instalar') || 0); } catch (e) { return 0; } }
+    function guardar() { try { localStorage.setItem('ordena-instalar', String(Date.now())); } catch (e) { } }
+    function quitar() { if (tarjeta && tarjeta.parentNode) tarjeta.parentNode.removeChild(tarjeta); tarjeta = null; }
+    function instalada() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+    function mostrar() {
+      if (!evento || tarjeta || instalada()) return;
+      if (Date.now() - leer() < 7 * 24 * 3600 * 1000) return;
+      tarjeta = h('div', { class: 'instalar', id: 'card-instalar', role: 'dialog', 'aria-label': 'Instalar Ordena' },
+        h('img', { src: 'icono-96.png', alt: '', width: '44', height: '44' }),
+        h('p', { text: 'Instala el icono de Ordena en tu celular para entrar más rápido.' }),
+        h('div', { class: 'fila' },
+          h('button', { class: 'btn btn-s', id: 'b-instalar-no', type: 'button', text: 'Cancelar', onclick: function () { guardar(); quitar(); } }),
+          h('button', { class: 'btn btn-p', id: 'b-instalar-si', type: 'button', text: 'Instalar', onclick: function () {
+            var e = evento; evento = null; quitar();
+            try { e.prompt(); e.userChoice.then(function (r) { if (!r || r.outcome !== 'accepted') guardar(); }); } catch (er) { guardar(); }
+          } })));
+      document.body.appendChild(tarjeta);
+    }
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); evento = e; setTimeout(mostrar, 1500); });
+    window.addEventListener('appinstalled', function () { evento = null; quitar(); });
+  })();
   if ('serviceWorker' in navigator && !window.__SB_MOCK__ && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(function () { });
   /* Cuando se publica una versión nueva, la página se recarga sola en un momento tranquilo (sin cámara ni foto a medias) */
   if ('serviceWorker' in navigator) {
