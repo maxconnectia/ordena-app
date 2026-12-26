@@ -329,3 +329,9 @@ ul.lista li.toca:active{background:#FFFBF1}
 .instalar img{border-radius:10px}
 .instalar p{margin:0;font-weight:600;line-height:1.3}
 .instalar .fila{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+
+#arranque{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#1A1612;color:#fff;text-align:center;transition:opacity .25s}
+#arranque img{width:120px;height:120px;margin-bottom:10px}
+#arranque b{font:800 38px/1.1 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:.5px;color:#fff}
+#arranque span{font:600 18px/1.2 "Figtree",system-ui,sans-serif;color:#fff}
+#arranque.fuera{opacity:0;pointer-events:none}

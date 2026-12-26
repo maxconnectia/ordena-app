@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var N = window.Nube, L = window.Lector, F = window.Fotos;
-  var VERSION = '0.22';
+  var VERSION = '0.23';
   var DEMO_MAX = 10;   // la demo permite hasta 10 productos (subidos y contados)
   var S = { ctx: null, empresa: null, sede: null, conteo: null, zonas: [], zonaId: null, cat: {}, catId: {}, alts: {}, nCat: 0, cargandoCat: false,
     propios: {}, ultimos: [], qty: 1, tab: 'contar', admin: false, ultimoCodigo: null, tot: null, timerTot: null, timerConteo: null, camaraQuerida: false, foto: null, resItem: null, urls: {}, fichas: {}, fotosPend: 0 };
@@ -219,7 +219,9 @@
   }
 
   /* ---------- arranque ---------- */
-  async function arrancar() {
+  function quitarArranque() { var x = $('arranque'); if (!x) return; x.classList.add('fuera'); setTimeout(function () { if (x.parentNode) x.parentNode.removeChild(x); }, 300); }
+  async function arrancar() { setTimeout(quitarArranque, 10000); try { await arrancar0(); } finally { quitarArranque(); } }
+  async function arrancar0() {
     /* Al volver del enlace del correo, la dirección trae la sesión en el "#": se limpia y se pide entrar */
     var hv = location.hash || '';
     if (/access_token=|error_description=|error_code=/.test(hv)) {
